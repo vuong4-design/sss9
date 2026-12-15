@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       kernel_ref:
-        description: trblsg/s-kernel branch, tag or commit (s9/anan has the Anan merge, the Metal code and the camera split; main does not yet)
+        description: vuong4-design/s-kernel branch, tag or commit (s9/anan has the Anan merge, the Metal code and the camera split; main does not yet)
         default: main
       packaging_ref:
         description: Scion-Project/scion-installer branch, tag or commit
@@ -144,7 +144,7 @@ jobs:
           USERDATA_BLOCKS: ${{ inputs.userdata_blocks }}
         run: |
           # the fork carries the IRQ work (irq-fallback); upstream is Scion-Project/scion-kernel
-          git clone -q --filter=blob:none https://github.com/trblsg/s-kernel.git "$W/k"
+          git clone -q --filter=blob:none "https://github.com/${GITHUB_REPOSITORY_OWNER:-vuong4-design}/s-kernel.git" "$W/k"
           git -C "$W/k" checkout -q "$KERNEL_REF"
           # P10 MUST run with hi=2, even for a SHA-pinned kernel_ref.
           # The hi=2 source-verification block below would otherwise be
