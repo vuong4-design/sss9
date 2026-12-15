@@ -2001,7 +2001,7 @@ jobs:
           7z x -so -p"$PASS" "$A" P1590-SYMBOLS.json.gz | cmp - "$P/P1590-SYMBOLS.json.gz" || { echo "::error::P1588 index mismatch"; exit 1; }
           if [ "${{ steps.sources.outputs.p1279 }}" = 1 ]; then
             mkdir -p "$W/host-evidence"
-            cp "$W/k/devices/starlte/tools/s9-rev1590-auto.ps1" "$W/k/devices/starlte/tools/p1590-profile.mjs" "$W/host-evidence/"
+            cp "$W/k/devices/starlte/tools/s9-rev1591-auto.ps1" "$W/k/devices/starlte/tools/s9-rev1590-auto.ps1" "$W/k/devices/starlte/tools/p1590-profile.mjs" "$W/host-evidence/"
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
           fi
           rm -rf "$P"
