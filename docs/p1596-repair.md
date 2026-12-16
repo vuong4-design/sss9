@@ -1,6 +1,6 @@
 # S9 P1596 / Rev15.2.76 — Static-Screen MIF 676 MHz DVFS, High Residency, 598 MHz Storm Cap & MFC Idle Gate
 
-- Paired kernel branch: `s9/p15-2-76-mif676-residency-storm598` (`tools/p1596-kernel.sha` = `0798f0eeff0b571924c66cfc59b62ca0ec75caca`)
+- Paired kernel branch: `s9/p15-2-76-mif676-residency-storm598` (`tools/p1596-kernel.sha` = `fd3b4a8a52eb4cfd1f778a28ef1d8054d308f1d6`)
 - Paired installer branch: `fix/s9-p1596-installer`
 - Boot-args budget: frozen at `280 / 280` bytes (`c68=1`, zero new boot-args)
 - Host capture command: `powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\s9-rev1596-auto.ps1 -Port COM125`
