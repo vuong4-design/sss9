@@ -1,7 +1,7 @@
 # P1592 / Rev15.2.72 Paired Installer Release
 
 - **Kernel branch**: `vuong4-design/s-kernel` -> `s9/p15-2-72-thermal-hysteresis`
-- **Pinned kernel SHA**: `3ce532a8dca52bac7022d4754152b650bedc634d` (`tools/p1592-kernel.sha`)
+- **Pinned kernel SHA**: `b518ad3ae9505674eaeabf37b273707e8e27556c` (`tools/p1592-kernel.sha`)
 - **Installer branch**: `vuong4-design/sss9` -> `fix/s9-p1592-installer` (`package.json` `15.2.72`)
 - **Boot-arg budget**: exact 280-byte `c68=1` unchanged; P1590 and P1591 branches remain untouched for rollback.
 
