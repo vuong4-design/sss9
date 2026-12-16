@@ -146,7 +146,7 @@ check(guard,p78+' p1278=1',rev8ref,metal,false,'P1278 requires exact Rev8.1 bran
 check(guard,p78+' p1278_panel_mode=2',rev8ref,metal,false,'forbids boot-time control');
 check(guard,p78+' p1277_psci=1',rev8ref,metal,false,'PSCI opt-in disabled');
 check(guard,p78,rev8ref,metal,false,'paired source missing');
-const p79=p78+' p1279=1',rev9ref='s9/p15-2-75-storm-lock-mif-dvfs';
+const p79=p78+' p1279=1',rev9ref='s9/p15-2-76-mif676-residency-storm598';
 check(budget,p79,rev9ref,metal,true,'274 / 280 bytes');
 check(budget,p79+' w43=1',rev9ref,metal,true,'280 / 280 bytes');
 const p46=p79.replace('p1278=1','p1278=2')+' c46=1';
@@ -479,7 +479,7 @@ try{
     checkLock('Rev8.1 exact source lock',{p1277_seen:'1',p1278_seen:'1'},true,'source lock verified');
     checkLock('Rev8 rejects kernel drift',{p1277_seen:'1',p1278_seen:'1',MOCK_KERNEL:wrong},false,'exact kernel commit mismatch');
     checkLock('Rev14.6.9 cannot use Rev8.1 lock',{p1277_seen:'1',p1278_seen:'1',p1279_seen:'1'},false,'missing published kernel source lock');
-    writeFileSync(resolve(lockDir,'p1595-kernel.sha'),K+'\n');
+    writeFileSync(resolve(lockDir,'p1596-kernel.sha'),K+'\n');
     checkLock('Rev14.6.9 exact source lock',{p1277_seen:'1',p1278_seen:'1',p1279_seen:'1'},true,'source lock verified');
     checkLock('Rev14.6.9 rejects kernel drift',{p1277_seen:'1',p1278_seen:'1',p1279_seen:'1',MOCK_KERNEL:wrong},false,'exact kernel commit mismatch');
     // Actual paired source shell block, with network/compiler operations
