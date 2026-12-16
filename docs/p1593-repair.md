@@ -2,7 +2,7 @@
 
 ## Paired Branches & Source Lock
 - Installer branch (`vuong4-design/sss9`): `fix/s9-p1593-installer` (package `15.2.73`)
-- Kernel branch (`vuong4-design/s-kernel`): `s9/p15-2-73-idle-power-gate` (`b9976e0162b1c6f739b2a4c8c4076f2c79c6637c`)
+- Kernel branch (`vuong4-design/s-kernel`): `s9/p15-2-73-idle-power-gate` (`c3bcf70be956f5bd9017dc1b54b7b09088e50666`)
 - Boot-args: unchanged (`280 / 280` bytes, `c68=1`)
 
 ## Summary of Changes
