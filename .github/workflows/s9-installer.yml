@@ -149,7 +149,7 @@ jobs:
           # Keep the exact pinned P1596 policy contract while allowing only
           # the paired P1596-DIAG source branch through legacy branch guards.
           if [ "$KERNEL_REF" = s9/p1596-diag ]; then
-            [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-installer ] ||
+            { [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-installer ] || [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-hostv2 ]; } ||
               { echo '::error::P1596-DIAG requires matching installer branch'; exit 1; }
             test -s "$W/k/drivers/power/exynos/hakios.p1596_diag_impl.h" &&
             test -s "$W/k/tools/tests/test-p1596-diag-contract.mjs" ||
@@ -2052,6 +2052,10 @@ jobs:
             if [ -f "$W/k/devices/starlte/tools/p1596-diag-parse.mjs" ]; then
               cp "$W/k/devices/starlte/tools/p1596-diag-parse.mjs" "$W/k/devices/starlte/tools/test-p1596-diag.mjs" "$W/host-evidence/"
               cp "$W/k/devices/starlte/docs/p1596-diag.md" "$W/host-evidence/"
+              if [ -f "$W/k/devices/starlte/tools/p1596-diag-serial.mjs" ]; then
+                cp "$W/k/devices/starlte/tools/p1596-diag-serial.mjs" "$W/k/devices/starlte/tools/test-p1596-hostv2.mjs" "$W/k/devices/starlte/tools/test-p1596-hostv2-collector.ps1" "$W/host-evidence/"
+                cp "$W/k/devices/starlte/docs/p1596-hostv2.md" "$W/host-evidence/"
+              fi
             fi
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
           fi

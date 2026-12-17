@@ -73,10 +73,12 @@ async function hostChecks(){
  await check(process.platform==='win32'?'powershell.exe':'pwsh',['-NoProfile','-ExecutionPolicy','Bypass','-File','tools/test-s9-rev1594-auto.ps1']);
  await check(process.platform==='win32'?'powershell.exe':'pwsh',['-NoProfile','-ExecutionPolicy','Bypass','-File','tools/test-s9-rev1595-auto.ps1']);
  await check(process.platform==='win32'?'powershell.exe':'pwsh',['-NoProfile','-ExecutionPolicy','Bypass','-File','tools/test-s9-rev1596-auto.ps1']);
+ await check(process.platform==='win32'?'powershell.exe':'pwsh',['-NoProfile','-ExecutionPolicy','Bypass','-File','tools/test-p1596-hostv2-collector.ps1']);
 }
 const results=await Promise.allSettled([
  check(process.execPath,['tools/test-p1273-build-guard.mjs']),
  check(process.execPath,['tools/test-p1596-diag.mjs']),
+ check(process.execPath,['tools/test-p1596-hostv2.mjs']),
  hostChecks(),
 ]);
 for(const r of results)if(r.status==='rejected'){console.error(r.reason);process.exitCode=1;}

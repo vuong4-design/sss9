@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $script:ReadKeys=@('p1596_revision','p1596_mif676_stats','p1595_revision','p1595_mif_stats','p1594_revision','p1594_bus_stats','p1593_revision','p1593_power_stats','p1592_revision','p1592_thermal_stats','p1591_revision','p1591_charger_stats','p1590_revision','p1589_revision','p1589_cc_partition','p1588_revision','p1587_revision','p1587_cap','p1587_iobmd','p1586_revision','p1586_gpu_wait','p1585_revision','p1585_pmap_wc','p1585_reclaim_age','p1584_revision','p1584_ref','p1584_vm_entry','p1584_reclaim','p1584_medium_unmap','p1583_revision','p1583_iomd','p1583_reclaim','p1583_submit','p1582_revision','p1582_iobmd','p1582_job_lock','p1581_revision','p1581_small_unmap','p1580_revision','p1580_close_sizes','p1579_revision','p1579_handoff','p1578_revision','p1578_cc_stats','p1577_revision','p1577_cap','p1576_revision','p1576_map_stats','p1575_revision','p1575_hot_stats','p1574_revision','p1574_lifetime_stats','p1573_revision','p1573_bo_stats','p1573_close_stats','p1573_mfc_stats','p1572_revision','p1571_revision','p1571_gate_stats','p1570_revision','p1570_buck_stats','p1570_rate_stats','p1569_revision','p1569_rate_stats','p1569_wait_stats','p1568_revision','p1568_profile','p1568_span_stats','p1568_fast_stats','p1567_revision','p1567_profile','p1567_account_stats','p1567_wait_stats','p1566_revision','p1566_profile','p1566_bg_stats','p1566_wait_stats','p1565_revision','p1565_profile','p1565_window','p1565_attach_stats','p1564_revision','p1564_profile','p1564_switch','p1563_revision','p1563_profile','p1563_window','p12711_ro_stats','p1562_revision','p1562_profile','p1561_revision','p1561_profile','p1560_revision','p1560_profile','p1559_revision','p1559_profile','p1559_cc_battery','p1558_revision','p1558_profile','p1558_cc_reason','p1557_revision','p1557_profile','p1557_cc_handoff','p1557_cc_audit','p1556_revision','p1556_profile','p1556_input_stats','p152_ufs_latency_stats','p1528_ufs_wait0','p1534_floor_io','p1540_floor_timing','p1555_revision','p1555_profile','p1555_mag_stats','p1554_revision','p1554_profile','p127143_shub_rates','p1553_revision','p1553_profile','p1553_lifecycle_stats','p1552_revision','p1552_profile','p1552_source_stats','p1551_revision','p1551_input_stats','p1550_revision','p1550_profile','p1550_charger_stats','p1550_floor_stats','p1550_mali_stats','p1541_floor_auto_stats','p1537_adaptive_stats','p1549_revision','p1549_charger_stats','p1547_revision','p1547_profile','p1547_gpu_stats','p1547_shub_stats','p1546_revision','p1546_profile','p1546_policy_stats','p1546_gpu_auto_stats','p1530_temperature','p1273_boot_identity','p9_panel_stats','p1533_wifi_link','p1539_gpu_stats','p1542_gpu_stats','p12714_thermal_stats','p12714_pacing_stats','p152_startup_stats','p1533_floor_stats','p1231_ufs_stats','p1522_ufs_irq','p1522_gl_timing_stride','p12711_hash_policy','p127149_present_stats','p1540_acpm_stats','p127148_pd_stats','p127545_cmu','p127142_charger_stats','p127148_abox_stats','p127148_gpu_stats')
-$script:ReadKeys+=@('p1596_trace_info','p1596_trace_block0','p1596_trace_block1')
+$script:ReadKeys+=@('p1596_trace_info','p1596_trace_block0','p1596_trace_block1','p6_usb_ticks','p6_usb_connected_ticks','p6_usb_overlap_ticks','p125_status')
 $script:ReadKeys+=@(0..170|ForEach-Object {"p1596_trace_page$_"})
 $script:ReadKeys+=@(0..15|ForEach-Object {"p1596_clock_page$_"})
 $script:ReadKeys+=@(0..3|ForEach-Object {"p12712_backing$_"})
@@ -413,25 +413,50 @@ function Read-Checked([string]$Name){
 }
 function Read-DiagTraceBurst {
  if(!$DiagTrace){return}
+ # Legacy P1596 safety path: no diagnostic requests while hot or in 300-470s guard reserve.
  $script:lastTemp=Read-Temperature $script:lastTemp
+ $bootSec=[double](Number $script:lastTemp 'sample')/26000000
+ if($bootSec -ge 300 -and $bootSec -lt 470){return}
  $before=Read-Map 'p1596_trace_info'
- if($before.v -ne '1' -or $before.capacity -ne '512' -or $before.pages -ne '171'){throw 'P1596_DIAG_TRACE_SCHEMA_MISMATCH'}
- $batch=[ordered]@{atMs=$script:clock.ElapsedMilliseconds;before=$before;pages=@();clocks=@()}
- for($i=0;$i -lt 12;$i++){
+ if($before.v -ne '1' -or $before.capacity -ne '512' -or $before.pages -ne '171' -or !$before.ContainsKey('next') -or !$before.ContainsKey('clock_next')){throw 'P1596_DIAG_TRACE_SCHEMA_MISMATCH'}
+ $next=[long](Number $before 'next');$clockNext=[long](Number $before 'clock_next')
+ if($next -lt 1 -or $clockNext -lt 1){throw 'P1596_DIAG_TRACE_HEAD_INVALID'}
+ $previous=$script:diagTraceNext;$clockPrevious=$script:diagClockNext
+ if($null -ne $previous -and $next -lt $previous){throw 'P1596_DIAG_TRACE_HEAD_REGRESSION'}
+ if($null -ne $clockPrevious -and $clockNext -lt $clockPrevious){throw 'P1596_DIAG_CLOCK_HEAD_REGRESSION'}
+ $growth=if($null -eq $previous){36L}else{[Math]::Max(0L,$next-$previous)}
+ $clockGrowth=if($null -eq $clockPrevious){16L}else{[Math]::Max(0L,$clockNext-$clockPrevious)}
+ # Newest-first pages are relative to a moving head; keep seq and detect races offline.
+ $pageCount=if($growth -eq 0){0}else{[int][Math]::Min(12,[Math]::Ceiling(([double]$growth+3)/3))}
+ $clockCount=if($clockGrowth -eq 0){0}else{[int][Math]::Min(8,[Math]::Ceiling(([double]$clockGrowth+2)/2))}
+ $batch=[ordered]@{atMs=$script:clock.ElapsedMilliseconds;before=$before;pages=@();clocks=@();
+  traceGrowth=$growth;clockGrowth=$clockGrowth;tracePagesRequested=$pageCount;
+  clockPagesRequested=$clockCount;skippedUnchangedClock=($clockCount -eq 0);
+  incompleteTrace=($growth -gt 36);incompleteClock=($clockGrowth -gt 16)}
+ for($i=0;$i -lt $pageCount;$i++){
+  if($i -gt 0 -and $i%4 -eq 0){$script:lastTemp=Read-Temperature $script:lastTemp}
   $key="p1596_trace_page$i"
   $line=Read-Map $key
-  if(!$line -or $line.v -ne '1' -or $line.page -ne [string]$i -or !$line.ContainsKey('head') -or !$line.ContainsKey('rows')){
-   throw "P1596_DIAG_TRACE_PAGE_INVALID $key"
-  }
+  if(!$line -or $line.v -ne '1' -or $line.page -ne [string]$i -or !$line.ContainsKey('head') -or !$line.ContainsKey('rows')){throw "P1596_DIAG_TRACE_PAGE_INVALID $key"}
   $batch.pages+=@(@{page=$i;head=$line.head;rows=$line.rows})
  }
- for($i=0;$i -lt 8;$i++){
+ for($i=0;$i -lt $clockCount;$i++){
+  if($i -gt 0 -and $i%4 -eq 0){$script:lastTemp=Read-Temperature $script:lastTemp}
   $key="p1596_clock_page$i"
   $line=Read-Map $key
-  if(!$line -or $line.v -ne '1' -or $line.page -ne [string]$i -or !$line.ContainsKey('rows')){
-   throw "P1596_DIAG_CLOCK_PAGE_INVALID $key"
-  }
+  if(!$line -or $line.v -ne '1' -or $line.page -ne [string]$i -or !$line.ContainsKey('rows')){throw "P1596_DIAG_CLOCK_PAGE_INVALID $key"}
   $batch.clocks+=@(@{page=$i;head=$line.head;rows=$line.rows})
+ }
+ # Existing, read-only counters; no timer arm and no generic scheduler hooks.
+ if($bootSec -ge $script:diagTimerNext){
+  $script:lastTemp=Read-Temperature $script:lastTemp
+  $batch.timer=[ordered]@{
+   usbTicks=Read-Field 'p6_usb_ticks'
+   connectedTicks=Read-Field 'p6_usb_connected_ticks'
+   overlapTicks=Read-Field 'p6_usb_overlap_ticks'
+   p125Status=Read-Map 'p125_status'
+  }
+  $script:diagTimerNext=$bootSec+60.0
  }
  $batch.mif=Read-Map 'p1596_mif676_stats'
  $batch.bus=Read-Map 'p1594_bus_stats'
@@ -439,6 +464,8 @@ function Read-DiagTraceBurst {
  $batch.block0=Read-Map 'p1596_trace_block0'
  $batch.block1=Read-Map 'p1596_trace_block1'
  $batch.after=Read-Map 'p1596_trace_info'
+ $script:diagTraceNext=$next
+ $script:diagClockNext=$clockNext
  $script:report.diagTrace.batches+=@($batch)
 }
 function Read-CriticalWatch{
@@ -697,7 +724,8 @@ function Invoke-Smoke{
   $script:report.drmRoFirst=Read-OptionalMap 'p12711_ro_stats'
   foreach($i in 0..3){$page=Read-OptionalMap "p12712_backing$i";if($page){$script:report.drmBackingFirst+=@($page)}}
   $script:report.evidenceElapsedMs=$script:clock.ElapsedMilliseconds
-  $midCaptured=$false;$windowCaptured=$false;$auditNext=90.0;$earlyNext=120.0;$criticalNext=0.0;$diagNext=90.0;$lifeNext=305.0;$compact85=$false;$script:report.lifetimeWatch=@();$script:report.reclaimCoverage85='NO_LATE_SAMPLE'
+  $script:diagTraceNext=$null;$script:diagClockNext=$null;$script:diagTimerNext=90.0
+   $midCaptured=$false;$windowCaptured=$false;$auditNext=90.0;$earlyNext=120.0;$criticalNext=0.0;$diagNext=90.0;$lifeNext=305.0;$compact85=$false;$script:report.lifetimeWatch=@();$script:report.reclaimCoverage85='NO_LATE_SAMPLE'
   while($script:clock.ElapsedMilliseconds -lt 1000*$Seconds){
    $script:lastTemp=Read-Temperature $script:lastTemp
    # Near the existing limits, prioritize temperature over optional

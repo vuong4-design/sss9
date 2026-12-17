@@ -2,9 +2,10 @@
 /* Offline P1596-DIAG decoder. Untrusted/missing counters remain UNKNOWN. */
 import fs from 'node:fs';
 import path from 'node:path';
+import {analyzeSerial} from './p1596-diag-serial.mjs';
 const [input, output] = process.argv.slice(2);
 if (!input) { console.error('usage: node tools/p1596-diag-parse.mjs <charger-protect.json> [report.json]'); process.exit(2); }
-const report = JSON.parse(fs.readFileSync(input,'utf8'));
+const report = JSON.parse(fs.readFileSync(input,'utf8').replace(/^\uFEFF/,''));
 const trace = report.diagTrace;
 if (!trace || trace.schema !== 1 || !Array.isArray(trace.batches)) {
  console.error('No P1596-DIAG schema=1 captures; no inference from baseline P1596 telemetry.');
@@ -33,7 +34,7 @@ const batches=trace.batches;
 let conflicting=0,unstablePages=0;
 for(const [bi,b] of batches.entries()){
  const heads=new Set((b.pages||[]).map(p=>p.head));
- if(heads.size>1 || (b.before&&b.after&&b.before.next!==b.after.next)) unstablePages++;
+ if(heads.size>1 || (b.before&&b.after&&(b.before.next!==b.after.next || b.before.clock_next!==b.after.clock_next))) unstablePages++;
  for(const p of b.pages||[]) for(const row of unpack(p.rows,'trace',bi)){
   const old=trMap.get(row.seq);
   if(old && JSON.stringify(old)!==JSON.stringify(row)) conflicting++;
@@ -63,18 +64,26 @@ function clockEvidence(c) {
 }
 const episodes = new Map();
 for(const t of tr){
- if(!episodes.has(t.episode))episodes.set(t.episode,{episode:t.episode,events:[],wakes:[],firstWake: 'UNKNOWN',restore:'UNKNOWN',enter:'UNKNOWN',durationTicks:null});
+ if(!episodes.has(t.episode))episodes.set(t.episode,{episode:t.episode,events:[],wakeEvent:null,restoreBegin:null,restoreDone:null,restore:'UNKNOWN',enter:'UNKNOWN',durationTicks:null});
  const e=episodes.get(t.episode);e.events.push(t);
  if(t.ev===3)e.enter='ENTER_OK';
  if(t.ev===4)e.enter='ENTER_ABORT';
- if(t.ev===5){e.wakes.push(t.src);e.firstWake= t.src===0?'UNKNOWN':(t.src&(t.src-1))===0?'SINGLE_SOURCE':'MULTIPLE_SOURCES_ORDER_UNKNOWN';}
- if(t.ev===6)e.restore='RESTORE_OK';
+ if(t.ev===8)e.wakeEvent=t;
+ if(t.ev===5)e.restoreBegin=t;
+ if(t.ev===6){e.restore='RESTORE_OK';e.restoreDone=t;}
  if(t.ev===7)e.restore='RESTORE_FAILED';
  if(t.ev===5 && e.events.find(x=>x.ev===3)){const a=e.events.find(x=>x.ev===3);e.durationTicks=t.ticks-a.ticks;}
 }
 const clockTable=clocks.map(clockEvidence);
 const wakeTable=[...episodes.values()].filter(x=>x.episode!==0).map(e=>({
- episode:e.episode,enter:e.enter,wakeMasks:e.wakes,firstWake:e.firstWake,
+ episode:e.episode,enter:e.enter,
+ // WAKE=8 captures the first-source in aux and coalesced source mask in src.
+ wakeMasks:e.wakeEvent?[e.wakeEvent.src]:[],
+ firstWake:e.wakeEvent?(e.wakeEvent.aux||null):'UNKNOWN',
+ sourceMask:e.wakeEvent?.src??null,firstSourceBit:e.wakeEvent?.aux??null,
+ wakeTicks:e.wakeEvent?.ticks??null,restoreBeginTicks:e.restoreBegin?.ticks??null,
+ restoreDoneTicks:e.restoreDone?.ticks??null,
+ restoreMs:e.restoreBegin&&e.restoreDone?+((e.restoreDone.ticks-e.restoreBegin.ticks)/26000).toFixed(3):null,
  restore:e.restore,durationMs:e.durationTicks===null?null:+(e.durationTicks/26000).toFixed(3),
  abortedStage:e.events.filter(x=>x.ev===4).map(x=>x.stage),
  failedSteps:e.events.filter(x=>x.ev===2 && x.rc!==0).map(x=>({stage:x.stage,from:x.from,to:x.to,rc:x.rc}))
@@ -107,20 +116,49 @@ const residency=periods.map(([from,to])=>{
      qualifier:'governor_accounting_only_not_verified_physical_clock'};
 });
 const info=trace.last||batches.at(-1)?.after||trace.first||{};
+const traceOverflowBatches=batches.filter(b=>b.incompleteTrace===true).length;
+const clockOverflowBatches=batches.filter(b=>b.incompleteClock===true).length;
 const quality={bootAgeFirstSec:report.bootAgeFirstSec??null,bootAgeLastSec:report.bootAgeLastSec??null,
  sourceStatus:report.status??'UNKNOWN',batches:batches.length,traceRecords:tr.length,clockRecords:clocks.length,
  minSeq:tr[0]?.seq??null,maxSeq:tr.at(-1)?.seq??null,
  missingSeqInsideObservedRange:gaps(tr),clockMissingSeqInsideObservedRange:gaps(clocks),
  conflictingRows:conflicting,invalidRecords:invalid.length,invalid,
- pagesChangedDuringRead:unstablePages,
+ pagesChangedDuringRead:unstablePages,traceOverflowBatches,clockOverflowBatches,
  overwritten:integer(info.overwritten),unattributed:integer(info.unattrib),
  irqDeferred:integer(info.irq_deferred),restoreFailed:integer(info.restore_failed),
- traceStatus:invalid.length || conflicting || gaps(tr)?'PARTIAL_OR_UNCERTAIN':'OBSERVED_RANGE_ONLY_NOT_FULL_COVERAGE',
+ traceStatus:invalid.length || conflicting || gaps(tr) || traceOverflowBatches || clockOverflowBatches?'PARTIAL_OR_UNCERTAIN':'OBSERVED_RANGE_ONLY_NOT_FULL_COVERAGE',
  usbReadCommands:report.readCommands??null
 };
-const out={schema:'p1596-diag-offline-v1',source:path.basename(input),clockEvidence:clockTable,wakeAndReentry:wakeTable,residencyAndThermal:residency,traceQuality:quality,
- caution:'ACK is not hardware frequency confirmation. PLL/DDRPHY readback is not direct measured DDR operating rate. Missing samples are UNKNOWN.'};
-const dst=output||path.join(path.dirname(input),'p1596-diag-analysis.json');
+const auditPath=path.join(path.dirname(input),'P1590-JOB-AUDIT.txt');
+const audit=fs.existsSync(auditPath)?fs.readFileSync(auditPath,'utf8'):'';
+const observedKernelSha=(audit.match(/kernel_commit=([0-9a-f]{40})/i)||[])[1]??null;
+const provenanceStatus=observedKernelSha===null?'UNKNOWN':
+ observedKernelSha==='62595c6c42abfb3cc141a8408eb4b58a6eacc48f'?'MATCHED_DIAG_KERNEL':'DIFFERENT_KERNEL_STOP_COMPARISON';
+const serialPath=path.join(path.dirname(input),'serial.log');
+const serial=fs.existsSync(serialPath)?fs.readFileSync(serialPath,'utf8'):null;
+const serialEvidence=analyzeSerial(serial,tr,report);
+const usbSnapshots=batches.map(b=>({
+ bootSeconds:integer(b.temp?.sample)!==null?+(integer(b.temp.sample)/26000000).toFixed(3):null,
+ ticks:integer(b.timer?.usbTicks),connectedTicks:integer(b.timer?.connectedTicks),
+ overlapTicks:integer(b.timer?.overlapTicks),p125Status:b.timer?.p125Status??null
+})).filter(x=>x.ticks!==null||x.p125Status!==null);
+const usbRates=[];
+for(let i=1;i<usbSnapshots.length;i++){
+ const a=usbSnapshots[i-1],b=usbSnapshots[i],dt=b.bootSeconds-a.bootSeconds;
+ if(dt>0&&a.ticks!==null&&b.ticks!==null&&b.ticks>=a.ticks)
+  usbRates.push({bootA:a.bootSeconds,bootB:b.bootSeconds,ticks:b.ticks-a.ticks,
+   rateHz:+((b.ticks-a.ticks)/dt).toFixed(2)});
+}
+serialEvidence.timer.usbSnapshots=usbSnapshots;
+serialEvidence.timer.usbRates=usbRates;
+if(usbRates.length)serialEvidence.timer.status='USB_POLL_RATE_MEASURED_TIMER_OWNER_UNKNOWN';
+const out={schema:'p1596-diag-offline-v2',source:path.basename(input),
+ kernelSha:observedKernelSha,provenanceStatus,
+ clockEvidence:clockTable,wakeAndReentry:wakeTable,residencyAndThermal:residency,traceQuality:quality,
+ gpuJobs:serialEvidence.jobs,uiGroups:serialEvidence.groups,
+ serialEvidence,timerEvidence:serialEvidence.timer,guardEvidence:serialEvidence.guard,
+ caution:'ACK does not confirm DDR rate. Missing trace stays UNKNOWN. Timer ownership requires kernel instrumentation; UTC extrapolation has uncertainty.'};
+const dst=output||path.join(path.dirname(input),'p1596-hostv2-analysis.json');
 fs.writeFileSync(dst,JSON.stringify(out,null,2)+'\n');
 console.log('P1596-DIAG decoded '+tr.length+' events, '+clocks.length+' clocks; seq gaps='+quality.missingSeqInsideObservedRange+' invalid='+quality.invalidRecords);
 console.log('Report: '+dst);
