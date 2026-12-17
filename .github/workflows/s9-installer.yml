@@ -85,9 +85,28 @@ jobs:
         env:
           KERNEL_REF: ${{ inputs.kernel_ref }}
           BOOT_ARGS: ${{ inputs.boot_args }}
+          PARTITION: ${{ inputs.partition }}
+          TIME_LIMIT: ${{ inputs.time_limit }}
+          USERDATA_BLOCKS: ${{ inputs.userdata_blocks }}
+          METAL_ENABLED: ${{ inputs.metal }}
+          FPS_ENABLED: ${{ inputs.fps }}
+          TWEAKS_ENABLED: ${{ inputs.tweaks }}
           METAL_ARGS: ${{ inputs.metal && 'metal=2 camtl=0' || 'metal=0' }}
           FPS_ARGS: ${{ (inputs.fps || inputs.metal) && 'fps_log=1' || '' }}
         run: |
+          # P1596-DIAG: fail fast on a different boot profile or installer
+          # branch. No safety changes and no new boot-time experiment flags.
+          if [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-installer ] && [ "$KERNEL_REF" != s9/p1596-diag ]; then
+            echo '::error::P1596-DIAG installer branch requires kernel_ref=s9/p1596-diag (never default main)'; exit 1
+          fi
+          if [ "$KERNEL_REF" = s9/p1596-diag ]; then
+            expected='hi=2 panel=1 p122=1 p12_gpu_boot_auto=1 mali_gov=1 mali_gov_frame=450 mali_probe=1 p3power=1 max77705_fg_s=10 p1273=1 p1274=1 p1275=1 p12751=1 p12752=1 p12753=1 p12754=1 p127545_qch=1 p127545_disp=1 p127545_ect=1 p1277=1 p1278=2 p1279=1 c68=1'
+            [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-installer ] || { echo '::error::P1596-DIAG: select workflow branch fix/s9-p1596-diag-installer'; exit 1; }
+            [ "$BOOT_ARGS" = "$expected" ] || { echo '::error::P1596-DIAG: boot_args must match the locked 280-byte P1596 profile (p1278=2, p1279=1, c68=1)'; exit 1; }
+            [ "$PARTITION" = SYSTEM ] && [ "$TIME_LIMIT" = 0 ] && [ "$USERDATA_BLOCKS" = starlte=13917184 ] || { echo '::error::P1596-DIAG: require SYSTEM, time_limit=0, starlte=13917184'; exit 1; }
+            [ "$METAL_ENABLED" = true ] && [ "$FPS_ENABLED" = false ] && [ "$TWEAKS_ENABLED" = true ] || { echo '::error::P1596-DIAG: require metal=true, fps=false, tweaks=true'; exit 1; }
+            echo 'P1596-DIAG exact boot profile accepted; final -a budget is checked below'
+          fi
           # P12.2 includes the P9 panel driver. Request its initialization
           # explicitly; panel=1 is NOT panel_sleep=1 or p9_panel_mode=1.
           # Reject missing bootargs here, before expensive package downloads.
@@ -1763,6 +1782,13 @@ jobs:
               done
               grep -aq "p1562-poster-fault: pid=" hakios-kernel || { echo "::error::P1562 linked kernel missing fault bridge"; exit 1; }
               grep -aq "p1563-poster-exception: pid=" hakios-kernel || { echo "::error::P1563 linked kernel missing scoped exception witness"; exit 1; }
+              # DIAG sysctl names must survive in the final linked BOOT kernel.
+              if [ "$(git rev-parse HEAD)" = "$(tr -d '\r\n' < devices/starlte/tools/p1596-kernel.sha)" ]; then
+                for sym in p1596_trace_info p1596_trace_page0 p1596_trace_page170 p1596_clock_page0 p1596_clock_page15 p1596_trace_block0 p1596_trace_block1 p1596_mif676_stats p1591_charger_stats; do
+                  grep -aFq "$sym" hakios-kernel || { echo "::error::P1596-DIAG linked BOOT kernel missing sysctl OID $sym"; exit 1; }
+                done
+                echo 'P1596-DIAG linked BOOT kernel OID names verified'
+              fi
             fi
             if [ -f xnu/p125-timer-observer.py ]; then
               grep -Fq 'P12.5 actual XNU EXPORT_HDRS preflight PASS' "$W/kernel-$d.log" || { echo '::error::P12.5 actual header-export check not executed'; exit 1; }

@@ -45,10 +45,22 @@ a physical clock readback; a missing segment remains UNKNOWN.
 ## Single paired workflow
 
 Actions > `s9-installer` from **fix/s9-p1596-diag-installer** with
-`kernel_ref=s9/p1596-diag`. Keep the existing tested `boot_args` exactly
-as P1596 (`280/280` bytes), including all guards. Workflow normalizes only
-the branch *guard comparison*, never the branch actually checked out or
-kernel SHA lock. Source manifest includes kernel / installer / pinned XNU SHAs.
+`kernel_ref=s9/p1596-diag`. Use the exact tested `boot_args` (no extra flags):
+
+```text
+hi=2 panel=1 p122=1 p12_gpu_boot_auto=1 mali_gov=1 mali_gov_frame=450 mali_probe=1 p3power=1 max77705_fg_s=10 p1273=1 p1274=1 p1275=1 p12751=1 p12752=1 p12753=1 p12754=1 p127545_qch=1 p127545_disp=1 p127545_ect=1 p1277=1 p1278=2 p1279=1 c68=1
+```
+
+Set `partition=SYSTEM`, `metal=true`, `fps=false`, `tweaks=true`,
+`time_limit=0`, `userdata_blocks=starlte=13917184`, `packaging_ref=main`.
+The workflow adds `shub=6 bt=7 fps_log=1 metal=2 camtl=0` to the
+242-byte input to form the exact 280/280-byte per-device boot payload.
+`p1278=2` and `c68=1` are required for P1596 admission; do not add
+`p1596=1`, `p1596_diag=1`, charging overrides or thermal overrides.
+The workflow verifies the exact kernel SHA lock and the linked BOOT kernel's
+read-only P1596-DIAG sysctl names. This is a build-time check, not a runtime
+sysctl-registration or BOOT partition readback guarantee. Source manifest
+includes kernel / installer / pinned XNU SHAs.
 The diagnostics parser and instructions are attached to host-evidence artifact.
 Do not flash before the CI build passes and the checksums are verified.
 
