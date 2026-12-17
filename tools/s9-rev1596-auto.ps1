@@ -383,12 +383,18 @@ function Read-Field([string]$Name){
  $script:report.lastRequest=@{name=$Name;atMs=$script:clock.ElapsedMilliseconds;timeoutMs=$timeout;rxBefore=$rx0}
  $script:report.readCommands++
  $script:report.consoleClearBytes=if($first){128}else{$script:report.consoleClearBytes}
+ $script:report.lastRequest.sendMs=$script:clock.ElapsedMilliseconds
  $script:sp.Write((New-ReadCommand $Name $first))
  $prefix='usb:[ \t]+(?:sysctl[ \t]+)?kern\.hakios\.'+[regex]::Escape($Name)
  $buf='';$clock=[Diagnostics.Stopwatch]::StartNew()
  do{
   $buf+=Read-Chunk
-  $m=[regex]::Match($buf,$prefix+'\s*=\s*([^\r\n]+)[\r\n]');if($m.Success){return $m.Groups[1].Value.Trim()}
+  # A complete refusal from this OID means the mandatory guard is unknown.
+  if($Name -ceq 'p1539_gpu_stats' -and $buf -cmatch '(?m)^usb:[ \t]+(?:sysctl[ \t]+)?kern\.hakios\.p1539_gpu_stats:[ \t]*error \(16\)[ \t]*[\r\n]'){
+   $script:report.gpuSnapshot=@{status='GPU_SNAPSHOT_BUSY';fault=$null;wake_failed=$null;sendMs=$script:report.lastRequest.sendMs;receiveMs=$script:clock.ElapsedMilliseconds}
+   throw 'GPU_SNAPSHOT_BUSY: required p1539_gpu_stats refused: error (16)'
+  }
+  $m=[regex]::Match($buf,$prefix+'\s*=\s*([^\r\n]+)[\r\n]');if($m.Success){$script:report.lastRequest.receiveMs=$script:clock.ElapsedMilliseconds;return $m.Groups[1].Value.Trim()}
   $m=[regex]::Match($buf,$prefix+':\s*([^\r\n]+)[\r\n]');if($m.Success){throw "$Name refused: $($m.Groups[1].Value)"}
   Start-Sleep -Milliseconds 30
  }while($clock.ElapsedMilliseconds -lt $timeout -and $script:clock.ElapsedMilliseconds -lt 1000*($Seconds+10))
@@ -397,10 +403,17 @@ function Read-Field([string]$Name){
  $script:report.transportHint=if($script:report.rxChars -eq 0){'NO_SERIAL_RX'}elseif($script:report.lastRequest.rxDelta -eq 0){'NO_RX_AFTER_REQUEST'}else{'RX_WITHOUT_MATCHED_REPLY'}
  throw "$Name read timeout ($($script:report.transportHint)); no retry"
 }
-function Read-Map([string]$Name){return (Parse-Fields (Read-Field $Name))}
+function Read-Map([string]$Name,[switch]$BurstOnly){
+ $v=Parse-Fields (Read-Field $Name)
+ if($Name -ceq 'p1596_mif676_stats' -and !$BurstOnly){
+  $r=$script:report.lastRequest
+  $script:report.mifReadings+=@(@{sendMs=$r.sendMs;receiveMs=$r.receiveMs;mif_ms=$v.mif_ms})
+ }
+ return $v
+}
 function Read-Temperature($Previous=$null){
  $t=Read-Map 'p1530_temperature'
- $script:report.temperatures+=@(@{elapsedMs=$script:clock.ElapsedMilliseconds;values=$t})
+ $script:report.temperatures+=@(@{elapsedMs=$script:clock.ElapsedMilliseconds;sendMs=$script:report.lastRequest.sendMs;receiveMs=$script:report.lastRequest.receiveMs;values=$t})
  $stop=Get-CoolStop $t $Previous
  if($stop){throw $stop}
  return $t
@@ -432,7 +445,8 @@ function Read-DiagTraceBurst {
  $batch=[ordered]@{atMs=$script:clock.ElapsedMilliseconds;before=$before;pages=@();clocks=@();
   traceGrowth=$growth;clockGrowth=$clockGrowth;tracePagesRequested=$pageCount;
   clockPagesRequested=$clockCount;skippedUnchangedClock=($clockCount -eq 0);
-  incompleteTrace=($growth -gt 36);incompleteClock=($clockGrowth -gt 16)}
+  incompleteTrace=(($growth -gt 36) -or ($null -eq $previous -and $next-[long](Number $before 'oldest') -gt 36));
+  incompleteClock=(($clockGrowth -gt 16) -or ($null -eq $clockPrevious -and [Math]::Min([long](Number $before 'clock_capacity'),$clockNext-1L) -gt 16))}
  for($i=0;$i -lt $pageCount;$i++){
   if($i -gt 0 -and $i%4 -eq 0){$script:lastTemp=Read-Temperature $script:lastTemp}
   $key="p1596_trace_page$i"
@@ -458,7 +472,7 @@ function Read-DiagTraceBurst {
   }
   $script:diagTimerNext=$bootSec+60.0
  }
- $batch.mif=Read-Map 'p1596_mif676_stats'
+ $batch.mif=Read-Map 'p1596_mif676_stats' -BurstOnly
  $batch.bus=Read-Map 'p1594_bus_stats'
  $batch.temp=$script:lastTemp
  $batch.block0=Read-Map 'p1596_trace_block0'
@@ -511,7 +525,7 @@ $script:explicitSeconds=$PSBoundParameters.ContainsKey('Seconds')
 function Invoke-Smoke{
  New-Item -ItemType Directory -Path $OutDir -Force|Out-Null
  $script:sp=$null;$script:log=$null;$script:tail='';$script:lastTemp=$null
- $script:report=[ordered]@{status='INCOMPLETE';scope='read_only_p1596_mif676_residency_storm598_not_periodic_or_watts';optionalMisses=@();provenance=@();irqHistory=@();extent=@();callers=@();vm=@();leaves=@();wifiCoverage='NOT_OBSERVED';temperatures=@();samples=@();before=@{};after=@{};hostWrites=0;navigation=0;readCommands=0;consoleClearBytes=0;rxChars=0;startupRxChars=0;lastRequest=$null;transportHint='NOT_CLASSIFIED'}
+ $script:report=[ordered]@{status='INCOMPLETE';scope='read_only_p1596_mif676_residency_storm598_not_periodic_or_watts';optionalMisses=@();mifReadings=@();provenance=@();irqHistory=@();extent=@();callers=@();vm=@();leaves=@();wifiCoverage='NOT_OBSERVED';temperatures=@();samples=@();before=@{};after=@{};hostWrites=0;navigation=0;readCommands=0;consoleClearBytes=0;rxChars=0;startupRxChars=0;lastRequest=$null;transportHint='NOT_CLASSIFIED'}
  $script:report.jobAudit87='NOT_SUPPLIED'
  try{
   $audit87=Join-Path $PSScriptRoot 'P1590-JOB-AUDIT.txt'

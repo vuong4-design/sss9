@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
+import {seqCoverage,mandatoryMif,windowEstimate} from './p1596-hostv2-coverage.mjs';
 import {analyzeSerial,TICKS_PER_SEC as T} from './p1596-diag-serial.mjs';
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'p1596-hostv2-'));
 const parse=(source,out)=>spawnSync(process.execPath,[path.resolve('tools/p1596-diag-parse.mjs'),source,out],{encoding:'utf8'});
@@ -77,6 +78,48 @@ try{
   assert.equal(clock,10);
   console.log('PASS Hostv2 real 232534 + 234740: 5 complete Mali, 8 minute UI, 2 large, 1 UFS; missing is UNKNOWN');
  }else console.log('SKIP real device logs (not present in CI); synthetic coverage retained');
+ // Actual A/B fixtures are optional in CI; fail, don't silently skip a partial pair.
+ const ab=['A','B'].map(n=>path.join(root,'hostv2-'+n,'charger-protect.json'));
+ if(ab.some(fs.existsSync)){
+  for(const [i,file] of ab.entries()){
+   const out=path.join(tmp,'ab-'+i+'.json'),run=parse(file,out);
+   assert.equal(run.status,0,run.stderr);
+   const r=JSON.parse(fs.readFileSync(out,'utf8')),w=r.residencyAndThermal[1],q=r.traceQuality;
+   assert.deepEqual(w.bootWindow,[150,295]);assert.equal(r.mifEvidence.readings.length,62);
+   assert.equal(r.mifEvidence.invalid,0);assert.equal(r.provenanceStatus,'MATCHED_DIAG_KERNEL');
+   assert.equal(w.clockResidencyPercent,null);assert.equal(r.timerEvidence.threadOwner,'UNKNOWN');
+   const [lo,hi]=w.mandatoryMif.fullWindowEstimatePercent;
+   assert(lo<=75&&hi>=75);assert(hi-lo<3);
+   if(!i){
+    assert.equal(r.guardEvidence.failure,'RAPID_RISE');assert.equal(q.captureMode,'NO_BURSTS');
+    assert.equal(w.burstOnly.governorResidencyPercent,null);assert(lo>74.7&&hi<77.9);
+   }else{
+    assert.equal(r.guardEvidence.status,'STOPPED_INCOMPLETE');
+    assert.equal(r.guardEvidence.gpuSnapshot.status,'GPU_SNAPSHOT_BUSY');
+    assert.equal(r.guardEvidence.gpuSnapshot.fault,null);
+    assert.equal(w.burstOnly.measurementSpanSeconds,121.02);assert.equal(w.burstOnly.governorResidencyPercent,73.62);
+    assert.deepEqual([q.traceRecords,q.clockRecords,q.pagesChangedDuringRead,q.missingSeqInsideObservedRange],[113,12,2,0]);
+    assert.deepEqual(q.sampledRing.trace.missing,[[1,47]]);assert.deepEqual(q.sampledRing.clock.missing,[]);
+    assert.equal(q.finalHeadAtStopKnown,false);assert(lo>73.9&&hi<76);
+    assert.equal(r.gpuJobs.filter(j=>j.trace.complete&&j.trace.source==='MALI'&&Number.isSafeInteger(j.trace.episode)).length,3);
+    assert.equal(r.gpuJobs.at(-1).trace.source,'UNKNOWN');
+   }
+  }
+  console.log('PASS real hostv2-A/B through parser CLI: common MIF, missing burst coverage, EBUSY, sequence tails and 3 Mali restores');
+ }else console.log('SKIP real hostv2-A/B (not mounted)');
+ assert.deepEqual(seqCoverage(96,102,[100,99,98,98,97,96]).missing,[[101,101]]);
+ const cross=events.map(e=>({...e,episode:e.ev===8?2:1}));
+ assert.equal(analyzeSerial(serial,cross,{}).jobs[0].trace.complete,false);
+ // Timed host records use both sides of a counter read, not optional bursts.
+ const temperatures=[90,91,99,101,109,111,119,121,129,131].map(s=>({
+   sendMs:s*1000,receiveMs:s*1000+2,values:{valid:'1',age_ms:'500',sample:(s-.5)*T}}));
+ const mifReadings=[90.5,100,110,120,130].map(s=>({sendMs:s*1000,receiveMs:s*1000+1,mif_ms:s*500}));
+ const timed=mandatoryMif({mifReadings,temperatures},null);
+ assert.equal(timed.readings.length,5);assert.equal(timed.readings[0].lo,89999);
+ assert.equal(windowEstimate(timed,100,120).status,'BOUNDED_ESTIMATE_NOT_ACCEPTANCE');
+ assert.equal(windowEstimate(timed,80,120).fullWindowEstimatePercent,null);
+ assert.equal(windowEstimate(mandatoryMif({mifReadings:[...mifReadings,{sendMs:132000,receiveMs:132010,mif_ms:0}],temperatures},null),100,120).fullWindowEstimatePercent,null);
+ console.log('PASS synthetic mandatory timing, unobserved endpoint/reset, episode mismatch and moving final head');
  // BOM handling is necessary on Windows; do not let JSON parse fail.
  const sample={status:'STOPPED_THERMAL',diagTrace:{schema:1,batches:[],first:{next:'1'},last:{next:'1',overwritten:'0'}}};
  const f=path.join(tmp,'bom.json'),o=path.join(tmp,'bom-out.json');

@@ -61,9 +61,12 @@ function decodeTraceJob(job,events){
  if(start===null||end===null||end<start)return {complete:false,source:'UNKNOWN',restoreMs:null,mifSteps:null,mifMs:null,outsideRestoreMs:null,reason:'MISSING_GPU_WAKE_TICKS'};
  const starts=events.filter(e=>e.ev===5&&e.ticks>=start-0.04*T&&e.ticks<=end+0.04*T).sort((a,b)=>Math.abs(a.ticks-start)-Math.abs(b.ticks-start));
  for(const st of starts){
-  const w=events.find(e=>e.ep===st.ep&&e.ev===8&&e.ticks<=st.ticks&&st.ticks-e.ticks<0.1*T);
-  const done=events.find(e=>e.ep===st.ep&&e.ev===6&&e.ticks>=st.ticks&&e.ticks<=end+0.08*T);
-  const step=events.filter(e=>e.ep===st.ep&&e.ev===2&&e.stage===9&&e.seq>st.seq&&(!done||e.seq<done.seq));
+  const id=st.episode??st.ep;
+  if(!Number.isSafeInteger(id))continue;
+  const same=e=>(e.episode??e.ep)===id;
+  const w=events.find(e=>same(e)&&e.ev===8&&e.seq<st.seq&&e.ticks<=st.ticks&&st.ticks-e.ticks<0.1*T);
+  const done=events.find(e=>same(e)&&e.ev===6&&e.seq>st.seq&&e.ticks>=st.ticks&&e.ticks<=end+0.08*T);
+  const step=events.filter(e=>same(e)&&e.ev===2&&e.stage===9&&e.seq>st.seq&&(!done||e.seq<done.seq));
   const sourceMask=w?.src??null,firstSource=w?.aux??null;
   const doneMs=done?rounded((done.ticks-st.ticks)*1000/T):null;
   const mifMs=done?rounded(step.reduce((s,x)=>s+x.dt,0)*1000/T):null;
@@ -72,7 +75,7 @@ function decodeTraceJob(job,events){
    restoreMs:doneMs,mifSteps:done?step.length:null,mifMs,
    outsideRestoreMs:doneMs!==null?rounded((end-start)*1000/T-doneMs):null,
    reason:w&&done&&step.length===5?'COMPLETE':'INCOMPLETE_TRACE',
-   episode:st.ep};
+   episode:id};
  }
  return {complete:false,source:'UNKNOWN',sourceMask:null,firstSource:'UNKNOWN',firstSourceBit:null,
   restoreMs:null,mifSteps:null,mifMs:null,outsideRestoreMs:null,reason:'NO_MATCHED_RESTORE_TRACE'};

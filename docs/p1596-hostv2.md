@@ -61,6 +61,46 @@ node .\tools\test-p1596-hostv2.mjs
 powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\test-p1596-hostv2-collector.ps1
 ```
 
+## Host v2-A/B regression (same binary, offline)
+
+From the workspace root, use a **new output path** to preserve the original B report:
+
+```powershell
+node .\_diag_hostv2\tools\p1596-diag-parse.mjs .\logs\hostv2-A\charger-protect.json .\A-replay.json
+node .\_diag_hostv2\tools\p1596-diag-parse.mjs .\logs\hostv2-B\charger-protect.json .\B-replay.json
+```
+
+The normal GPU safety read is mandatory: an exact matched
+`p1539_gpu_stats: error (16)` is `GPU_SNAPSHOT_BUSY`, with unknown fault
+and wake_failed. Stop incomplete, no retry or old snapshot; other errors
+and all thermal, charger and GPU guards still stop as before.
+
+`mandatoryMif` is the comparable measurement. Both runs use the regular
+counter reads, never extra requests or optional burst reads. The collector
+records send/receive times on a monotonic host clock for mandatory MIF
+and existing TMU reads. For legacy serial, recognize the startup/watch
+read by its preceding OIDs. Bound each counter's device time with the
+valid TMU reads on either side (sample/26 MHz + age_ms, allowing ms
+quantization). Use monotonicity and at most 1 ms of counter growth per
+elapsed ms to bound both window endpoints, without assuming linear load.
+A missing outer endpoint, reset, or inconsistent bounds yields null, not
+an extrapolated acceptance number. Interior spans are distinct from
+whole-window bounds. `burstOnly` retains the old measurement and its edges.
+
+At 150–295 s, mandatory bounds in these fixtures are A **74.86–77.73%**
+and B **74.10–75.72%**; both cross 75%. B's burst span is 164.95–285.97 s:
+73.62% over 121.02/145 s only. This is governor accounting, not physical
+DRAM rate. A stopped on RAPID_RISE at 344.979 s; B stopped incomplete on
+the missing GPU snapshot at 389.990 s. Neither the extra elapsed time nor
+these unmatched starts (thermal, charging lease, PosterBoard) establish
+a cooling benefit.
+
+`traceQuality` compares sequences with inclusive retained ranges and
+the post-read head of each burst, not line counts. B retained 48–160:
+113 contiguous events, but 1–47 missing; 1–12 clock samples, and two
+bursts whose head changed. No final head was sampled at stop. Three
+Mali restores remain matched; the late wake source and timer owner do not.
+
 ## Next A/B on **same** kernel and boot arguments
 
 Run A and B from `D:\sss9\_diag_hostv2`. A: baseline existing host reads (no optional DIAG ring bursts):
