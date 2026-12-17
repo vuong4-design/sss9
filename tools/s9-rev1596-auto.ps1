@@ -3,11 +3,15 @@
 [CmdletBinding()]
 param(
  [ValidatePattern('^COM[0-9]+$')][string]$Port='COM125',
- [ValidateRange(20,480)][int]$Seconds=260,
+ [ValidateRange(20,700)][int]$Seconds=260,
+ [switch]$DiagTrace,
  [string]$OutDir=(Join-Path $PWD ('rev1596-'+(Get-Date -Format yyyyMMdd-HHmmss)))
 )
 $ErrorActionPreference='Stop'
 $script:ReadKeys=@('p1596_revision','p1596_mif676_stats','p1595_revision','p1595_mif_stats','p1594_revision','p1594_bus_stats','p1593_revision','p1593_power_stats','p1592_revision','p1592_thermal_stats','p1591_revision','p1591_charger_stats','p1590_revision','p1589_revision','p1589_cc_partition','p1588_revision','p1587_revision','p1587_cap','p1587_iobmd','p1586_revision','p1586_gpu_wait','p1585_revision','p1585_pmap_wc','p1585_reclaim_age','p1584_revision','p1584_ref','p1584_vm_entry','p1584_reclaim','p1584_medium_unmap','p1583_revision','p1583_iomd','p1583_reclaim','p1583_submit','p1582_revision','p1582_iobmd','p1582_job_lock','p1581_revision','p1581_small_unmap','p1580_revision','p1580_close_sizes','p1579_revision','p1579_handoff','p1578_revision','p1578_cc_stats','p1577_revision','p1577_cap','p1576_revision','p1576_map_stats','p1575_revision','p1575_hot_stats','p1574_revision','p1574_lifetime_stats','p1573_revision','p1573_bo_stats','p1573_close_stats','p1573_mfc_stats','p1572_revision','p1571_revision','p1571_gate_stats','p1570_revision','p1570_buck_stats','p1570_rate_stats','p1569_revision','p1569_rate_stats','p1569_wait_stats','p1568_revision','p1568_profile','p1568_span_stats','p1568_fast_stats','p1567_revision','p1567_profile','p1567_account_stats','p1567_wait_stats','p1566_revision','p1566_profile','p1566_bg_stats','p1566_wait_stats','p1565_revision','p1565_profile','p1565_window','p1565_attach_stats','p1564_revision','p1564_profile','p1564_switch','p1563_revision','p1563_profile','p1563_window','p12711_ro_stats','p1562_revision','p1562_profile','p1561_revision','p1561_profile','p1560_revision','p1560_profile','p1559_revision','p1559_profile','p1559_cc_battery','p1558_revision','p1558_profile','p1558_cc_reason','p1557_revision','p1557_profile','p1557_cc_handoff','p1557_cc_audit','p1556_revision','p1556_profile','p1556_input_stats','p152_ufs_latency_stats','p1528_ufs_wait0','p1534_floor_io','p1540_floor_timing','p1555_revision','p1555_profile','p1555_mag_stats','p1554_revision','p1554_profile','p127143_shub_rates','p1553_revision','p1553_profile','p1553_lifecycle_stats','p1552_revision','p1552_profile','p1552_source_stats','p1551_revision','p1551_input_stats','p1550_revision','p1550_profile','p1550_charger_stats','p1550_floor_stats','p1550_mali_stats','p1541_floor_auto_stats','p1537_adaptive_stats','p1549_revision','p1549_charger_stats','p1547_revision','p1547_profile','p1547_gpu_stats','p1547_shub_stats','p1546_revision','p1546_profile','p1546_policy_stats','p1546_gpu_auto_stats','p1530_temperature','p1273_boot_identity','p9_panel_stats','p1533_wifi_link','p1539_gpu_stats','p1542_gpu_stats','p12714_thermal_stats','p12714_pacing_stats','p152_startup_stats','p1533_floor_stats','p1231_ufs_stats','p1522_ufs_irq','p1522_gl_timing_stride','p12711_hash_policy','p127149_present_stats','p1540_acpm_stats','p127148_pd_stats','p127545_cmu','p127142_charger_stats','p127148_abox_stats','p127148_gpu_stats')
+$script:ReadKeys+=@('p1596_trace_info','p1596_trace_block0','p1596_trace_block1')
+$script:ReadKeys+=@(0..170|ForEach-Object {"p1596_trace_page$_"})
+$script:ReadKeys+=@(0..15|ForEach-Object {"p1596_clock_page$_"})
 $script:ReadKeys+=@(0..3|ForEach-Object {"p12712_backing$_"})
 $script:ReadKeys+=@(0..15|ForEach-Object {"p1545_provenance$_"})
 $script:ReadKeys+=@(0..7|ForEach-Object {"p1554_extent$_"})
@@ -407,6 +411,36 @@ function Read-Checked([string]$Name){
  $script:lastTemp=Read-Temperature $script:lastTemp
  return (Read-Map $Name)
 }
+function Read-DiagTraceBurst {
+ if(!$DiagTrace){return}
+ $script:lastTemp=Read-Temperature $script:lastTemp
+ $before=Read-Map 'p1596_trace_info'
+ if($before.v -ne '1' -or $before.capacity -ne '512' -or $before.pages -ne '171'){throw 'P1596_DIAG_TRACE_SCHEMA_MISMATCH'}
+ $batch=[ordered]@{atMs=$script:clock.ElapsedMilliseconds;before=$before;pages=@();clocks=@()}
+ for($i=0;$i -lt 12;$i++){
+  $key="p1596_trace_page$i"
+  $line=Read-Map $key
+  if(!$line -or $line.v -ne '1' -or $line.page -ne [string]$i -or !$line.ContainsKey('head') -or !$line.ContainsKey('rows')){
+   throw "P1596_DIAG_TRACE_PAGE_INVALID $key"
+  }
+  $batch.pages+=@(@{page=$i;head=$line.head;rows=$line.rows})
+ }
+ for($i=0;$i -lt 8;$i++){
+  $key="p1596_clock_page$i"
+  $line=Read-Map $key
+  if(!$line -or $line.v -ne '1' -or $line.page -ne [string]$i -or !$line.ContainsKey('rows')){
+   throw "P1596_DIAG_CLOCK_PAGE_INVALID $key"
+  }
+  $batch.clocks+=@(@{page=$i;head=$line.head;rows=$line.rows})
+ }
+ $batch.mif=Read-Map 'p1596_mif676_stats'
+ $batch.bus=Read-Map 'p1594_bus_stats'
+ $batch.temp=$script:lastTemp
+ $batch.block0=Read-Map 'p1596_trace_block0'
+ $batch.block1=Read-Map 'p1596_trace_block1'
+ $batch.after=Read-Map 'p1596_trace_info'
+ $script:report.diagTrace.batches+=@($batch)
+}
 function Read-CriticalWatch{
  # Temperature first before every mandatory read, stop immediately on
  # any observed fault. No optional requests in the late/hot reserve.
@@ -481,6 +515,11 @@ function Invoke-Smoke{
   $script:report.p1594First=Read-Checked 'p1594_bus_stats';Assert-P1594Bus $script:report.p1594First
   if((Read-Field 'p1596_revision') -ne '1596'){throw 'P1596 exact kernel revision not active'}
   $script:report.p1596First=Read-Checked 'p1596_mif676_stats';Assert-P1596Mif676 $script:report.p1596First
+  if($DiagTrace){
+   $info=Read-Checked 'p1596_trace_info'
+   if($info.v -ne '1' -or $info.capacity -ne '512'){throw 'P1596_DIAG_TRACE_SCHEMA_MISMATCH'}
+   $script:report.diagTrace=[ordered]@{schema=1;mode='read_only';batches=@();first=$info}
+  }
   if((Read-Field 'p1595_revision') -ne '1595'){throw 'P1595 exact kernel revision not active'}
   $script:report.p1595First=Read-Checked 'p1595_mif_stats';Assert-P1595Mif $script:report.p1595First
   if((Read-Field 'p1590_revision') -ne '1590'){throw 'P1590 exact kernel revision not active'}
@@ -658,7 +697,7 @@ function Invoke-Smoke{
   $script:report.drmRoFirst=Read-OptionalMap 'p12711_ro_stats'
   foreach($i in 0..3){$page=Read-OptionalMap "p12712_backing$i";if($page){$script:report.drmBackingFirst+=@($page)}}
   $script:report.evidenceElapsedMs=$script:clock.ElapsedMilliseconds
-  $midCaptured=$false;$windowCaptured=$false;$auditNext=90.0;$earlyNext=120.0;$criticalNext=0.0;$lifeNext=305.0;$compact85=$false;$script:report.lifetimeWatch=@();$script:report.reclaimCoverage85='NO_LATE_SAMPLE'
+  $midCaptured=$false;$windowCaptured=$false;$auditNext=90.0;$earlyNext=120.0;$criticalNext=0.0;$diagNext=90.0;$lifeNext=305.0;$compact85=$false;$script:report.lifetimeWatch=@();$script:report.reclaimCoverage85='NO_LATE_SAMPLE'
   while($script:clock.ElapsedMilliseconds -lt 1000*$Seconds){
    $script:lastTemp=Read-Temperature $script:lastTemp
    # Near the existing limits, prioritize temperature over optional
@@ -779,6 +818,10 @@ function Invoke-Smoke{
    $criticalNext=$bootSec+10.0
    $input=Read-Map 'p1551_input_stats';$script:report.lastInput=$input;Assert-Input $input;$p91=Read-Map 'p1591_charger_stats';if($p91){$script:report.lastP1591=$p91;Assert-P1591Charger $p91};$p92=Read-Map 'p1592_thermal_stats';if($p92){$script:report.lastP1592=$p92;Assert-P1592Thermal $p92};$p93=Read-Map 'p1593_power_stats';if($p93){$script:report.lastP1593=$p93;Assert-P1593Power $p93};$p94=Read-Map 'p1594_bus_stats';if($p94){$script:report.lastP1594=$p94;Assert-P1594Bus $p94};$p95=Read-Map 'p1595_mif_stats';if($p95){$script:report.lastP1595=$p95;Assert-P1595Mif $p95};$p96=Read-Map 'p1596_mif676_stats';if($p96){$script:report.lastP1596=$p96;Assert-P1596Mif676 $p96}
    $g=Read-Map 'p1539_gpu_stats';Assert-GpuObserved $g
+    if($DiagTrace -and $bootSec -ge $diagNext){
+     Read-DiagTraceBurst
+     $diagNext=$bootSec+15.0
+    }
    # One compact pre-window snapshot after existing critical reads; do not
    # relax hot/thermal guards. Prefer four reads to the full optional bundle.
    if(!$compact85 -and $bootSec -ge 280 -and $bootSec -lt 300){
@@ -860,6 +903,7 @@ function Invoke-Smoke{
    $page=Read-OptionalMap "p1554_irq_history$i"
    if($page){Validate-Retained $page 'latch_not_live_fault' $i;$script:report.irqHistoryLast+=@($page)}
   }
+  if($DiagTrace){Read-DiagTraceBurst;$script:report.diagTrace.last=Read-Checked 'p1596_trace_info'}
   $script:report.status=if($script:report.buckObserved){'OBSERVED_SHORT_SMOKE_BUCK_ONLY_NOT_CHARGING'}else{'OBSERVED_SHORT_SMOKE'}
  }catch{
   $script:report.failure=$_.Exception.Message

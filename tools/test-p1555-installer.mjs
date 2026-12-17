@@ -76,6 +76,7 @@ async function hostChecks(){
 }
 const results=await Promise.allSettled([
  check(process.execPath,['tools/test-p1273-build-guard.mjs']),
+ check(process.execPath,['tools/test-p1596-diag.mjs']),
  hostChecks(),
 ]);
 for(const r of results)if(r.status==='rejected'){console.error(r.reason);process.exitCode=1;}

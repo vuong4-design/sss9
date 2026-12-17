@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+/* Offline P1596-DIAG decoder. Untrusted/missing counters remain UNKNOWN. */
+import fs from 'node:fs';
+import path from 'node:path';
+const [input, output] = process.argv.slice(2);
+if (!input) { console.error('usage: node tools/p1596-diag-parse.mjs <charger-protect.json> [report.json]'); process.exit(2); }
+const report = JSON.parse(fs.readFileSync(input,'utf8'));
+const trace = report.diagTrace;
+if (!trace || trace.schema !== 1 || !Array.isArray(trace.batches)) {
+ console.error('No P1596-DIAG schema=1 captures; no inference from baseline P1596 telemetry.');
+ process.exit(2);
+}
+const integer = s => /^-?[0-9]+$/.test(String(s)) ? Number(s) : null;
+const base16 = s => /^[0-9a-f]+$/i.test(String(s)) ? parseInt(s,16) : null;
+const trMap = new Map(), clMap = new Map(), invalid = [];
+function unpack(value, kind, id) {
+ if (!value || value === '-') return [];
+ return String(value).split(',').map(s=>{
+  const fields=s.split(':');
+  const expected=kind==='trace'?12:11;
+  if (fields.length!==expected) { invalid.push({kind,id,raw:s,issue:'TRUNCATED_OR_MISSING_FIELD'}); return null; }
+  const v=fields.map((x,i)=>(kind==='trace' && (i===5||i===6))||(kind==='clock' && (i===4||i===5||i===6||i===7||i===8))?base16(x):integer(x));
+  if (v.some(x=>x===null || !Number.isSafeInteger(x))) { invalid.push({kind,id,raw:s,issue:'INVALID_NUMBER'});return null; }
+  if(kind==='trace'){
+   const [seq,ticks,episode,ev,stage,src,block,from,to,rc,aux,dt]=v;
+   return {seq,ticks,episode,ev,stage,src,block,from,to,rc,aux,dt};
+  }
+  const [seq,ticks,episode,phase,quality,pll_a,pll_b,mux_a,mux_b,pll_khz,ddr_khz]=v;
+  return {seq,ticks,episode,phase,quality,pll_a,pll_b,mux_a,mux_b,pll_khz,ddr_khz};
+ }).filter(Boolean);
+}
+const batches=trace.batches;
+let conflicting=0,unstablePages=0;
+for(const [bi,b] of batches.entries()){
+ const heads=new Set((b.pages||[]).map(p=>p.head));
+ if(heads.size>1 || (b.before&&b.after&&b.before.next!==b.after.next)) unstablePages++;
+ for(const p of b.pages||[]) for(const row of unpack(p.rows,'trace',bi)){
+  const old=trMap.get(row.seq);
+  if(old && JSON.stringify(old)!==JSON.stringify(row)) conflicting++;
+  else trMap.set(row.seq,row);
+ }
+ for(const p of b.clocks||[]) for(const row of unpack(p.rows,'clock',bi)){
+  const old=clMap.get(row.seq);
+  if(old && JSON.stringify(old)!==JSON.stringify(row)) conflicting++;
+  else clMap.set(row.seq,row);
+ }
+}
+const tr=[...trMap.values()].sort((a,b)=>a.seq-b.seq);
+const clocks=[...clMap.values()].sort((a,b)=>a.seq-b.seq);
+function gaps(rows) {let n=0;for(let i=1;i<rows.length;i++)n+=Math.max(0,rows[i].seq-rows[i-1].seq-1);return n;}
+const evs={1:'ENTER_BEGIN',2:'STEP',3:'ENTER_OK',4:'ENTER_ABORT',5:'RESTORE_BEGIN',6:'RESTORE_DONE',7:'RESTORE_FAILED',8:'WAKE',9:'BLOCK',10:'CLOCK',11:'NO_SETTLED',12:'FVP'};
+const phase={1:'PRE',2:'LOW',3:'POST'};
+function clockEvidence(c) {
+ const bits=c.quality;
+ let status='UNVERIFIED';
+ if(bits & 1)status='MAP_FAIL';
+ else if(bits&2)status='MIF_UNSTABLE';
+ else if(bits&8)status='MUX_BUSY';
+ else if(bits&16)status='ALT_PARENT_UNDECODED';
+ else if(bits&4)status='PLL_INVALID';
+ else if(bits&32)status='PLL_DECODED_NOT_DRAM_RATE';
+ return {...c,phaseName:phase[c.phase]||'UNKNOWN',state:status,topUnstable:!!(bits&64)};
+}
+const episodes = new Map();
+for(const t of tr){
+ if(!episodes.has(t.episode))episodes.set(t.episode,{episode:t.episode,events:[],wakes:[],firstWake: 'UNKNOWN',restore:'UNKNOWN',enter:'UNKNOWN',durationTicks:null});
+ const e=episodes.get(t.episode);e.events.push(t);
+ if(t.ev===3)e.enter='ENTER_OK';
+ if(t.ev===4)e.enter='ENTER_ABORT';
+ if(t.ev===5){e.wakes.push(t.src);e.firstWake= t.src===0?'UNKNOWN':(t.src&(t.src-1))===0?'SINGLE_SOURCE':'MULTIPLE_SOURCES_ORDER_UNKNOWN';}
+ if(t.ev===6)e.restore='RESTORE_OK';
+ if(t.ev===7)e.restore='RESTORE_FAILED';
+ if(t.ev===5 && e.events.find(x=>x.ev===3)){const a=e.events.find(x=>x.ev===3);e.durationTicks=t.ticks-a.ticks;}
+}
+const clockTable=clocks.map(clockEvidence);
+const wakeTable=[...episodes.values()].filter(x=>x.episode!==0).map(e=>({
+ episode:e.episode,enter:e.enter,wakeMasks:e.wakes,firstWake:e.firstWake,
+ restore:e.restore,durationMs:e.durationTicks===null?null:+(e.durationTicks/26000).toFixed(3),
+ abortedStage:e.events.filter(x=>x.ev===4).map(x=>x.stage),
+ failedSteps:e.events.filter(x=>x.ev===2 && x.rc!==0).map(x=>({stage:x.stage,from:x.from,to:x.to,rc:x.rc}))
+}));
+function tempByWindow(start,end) {
+ const unique=new Map();
+ for(const row of report.temperatures||[]){
+  const v=row.values||{},tick=integer(v.sample);
+  if(tick!==null && tick>=start*26000000 && tick<end*26000000)unique.set(tick,v);
+ }
+ const vals=[...unique.values()];
+ const average=k=>{
+  const a=vals.map(v=>integer(v[k])).filter(v=>v!==null);
+  if(!a.length)return null;
+  return +(a.reduce((x,y)=>x+y,0)/a.length/(k==='battery'?1:1000)).toFixed(2);
+ };
+ return {samples:vals.length,big:average('big'),little:average('little'),gpu:average('gpu'),battery:average('battery')};
+}
+const periods=[[64,150],[150,295],[295,475],[475,600]];
+const residency=periods.map(([from,to])=>{
+ const t=tempByWindow(from,to);
+ const b=batches.filter(x=>{const boot=integer(x.temp?.sample);return boot!==null && boot/26000000>=from && boot/26000000<to && integer(x.mif?.mif_ms)!==null;});
+ let percent=null,measuredSeconds=null;
+ if(b.length>=2) {
+  const first=b[0],last=b.at(-1),dt=(integer(last.temp.sample)-integer(first.temp.sample))/26000000;
+  const low=integer(last.mif.mif_ms)-integer(first.mif.mif_ms);
+  if(dt>0 && low>=0){percent=+(100*low/(dt*1000)).toFixed(2);measuredSeconds=+dt.toFixed(2);}
+ }
+ return {bootWindow:[from,to],temperatures:t,governorResidencyPercent:percent,measurementSpanSeconds:measuredSeconds,clockResidencyPercent:null,
+     qualifier:'governor_accounting_only_not_verified_physical_clock'};
+});
+const info=trace.last||batches.at(-1)?.after||trace.first||{};
+const quality={bootAgeFirstSec:report.bootAgeFirstSec??null,bootAgeLastSec:report.bootAgeLastSec??null,
+ sourceStatus:report.status??'UNKNOWN',batches:batches.length,traceRecords:tr.length,clockRecords:clocks.length,
+ minSeq:tr[0]?.seq??null,maxSeq:tr.at(-1)?.seq??null,
+ missingSeqInsideObservedRange:gaps(tr),clockMissingSeqInsideObservedRange:gaps(clocks),
+ conflictingRows:conflicting,invalidRecords:invalid.length,invalid,
+ pagesChangedDuringRead:unstablePages,
+ overwritten:integer(info.overwritten),unattributed:integer(info.unattrib),
+ irqDeferred:integer(info.irq_deferred),restoreFailed:integer(info.restore_failed),
+ traceStatus:invalid.length || conflicting || gaps(tr)?'PARTIAL_OR_UNCERTAIN':'OBSERVED_RANGE_ONLY_NOT_FULL_COVERAGE',
+ usbReadCommands:report.readCommands??null
+};
+const out={schema:'p1596-diag-offline-v1',source:path.basename(input),clockEvidence:clockTable,wakeAndReentry:wakeTable,residencyAndThermal:residency,traceQuality:quality,
+ caution:'ACK is not hardware frequency confirmation. PLL/DDRPHY readback is not direct measured DDR operating rate. Missing samples are UNKNOWN.'};
+const dst=output||path.join(path.dirname(input),'p1596-diag-analysis.json');
+fs.writeFileSync(dst,JSON.stringify(out,null,2)+'\n');
+console.log('P1596-DIAG decoded '+tr.length+' events, '+clocks.length+' clocks; seq gaps='+quality.missingSeqInsideObservedRange+' invalid='+quality.invalidRecords);
+console.log('Report: '+dst);

@@ -146,6 +146,18 @@ jobs:
           # the fork carries the IRQ work (irq-fallback); upstream is Scion-Project/scion-kernel
           git clone -q --filter=blob:none "https://github.com/${GITHUB_REPOSITORY_OWNER:-vuong4-design}/s-kernel.git" "$W/k"
           git -C "$W/k" checkout -q "$KERNEL_REF"
+          # Keep the exact pinned P1596 policy contract while allowing only
+          # the paired P1596-DIAG source branch through legacy branch guards.
+          if [ "$KERNEL_REF" = s9/p1596-diag ]; then
+            [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-installer ] ||
+              { echo '::error::P1596-DIAG requires matching installer branch'; exit 1; }
+            test -s "$W/k/drivers/power/exynos/hakios.p1596_diag_impl.h" &&
+            test -s "$W/k/tools/tests/test-p1596-diag-contract.mjs" ||
+              { echo '::error::P1596-DIAG kernel lacks immutable diagnostics'; exit 1; }
+            node "$W/k/tools/tests/test-p1596-diag-contract.mjs"
+            echo "P1596-DIAG checkout $(git -C "$W/k" rev-parse HEAD); policy branch validation remains P1596"
+            KERNEL_REF=s9/p15-2-76-mif676-residency-storm598
+          fi
           # P10 MUST run with hi=2, even for a SHA-pinned kernel_ref.
           # The hi=2 source-verification block below would otherwise be
           # skipped ENTIRELY by passing hi=0, silently building P10 with no
@@ -1302,6 +1314,11 @@ jobs:
           cc -std=c11 -O2 -UNDEBUG -Wall -Wextra -Werror "$W/k/tools/tests/test_s9_p1595_mif.c" -o "$W/p1595-mif"
           "$W/p1595-mif"
           node "$W/k/tools/tests/test-p1596-contract.mjs"
+          if [ -s "$W/k/tools/tests/test-p1596-diag-contract.mjs" ]; then
+            node "$W/k/tools/tests/test-p1596-diag-contract.mjs"
+            cc -std=c11 -O2 -UNDEBUG -Wall -Wextra -Werror "$W/k/tools/tests/test_s9_p1596_diag.c" -o "$W/p1596-diag-fixture"
+            "$W/p1596-diag-fixture"
+          fi
           cc -std=c11 -O2 -UNDEBUG -Wall -Wextra -Werror "$W/k/tools/tests/test_s9_p1596_mif676.c" -o "$W/p1596-mif676"
           "$W/p1596-mif676"
           node "$W/k/tools/tests/test-p1587-contract.mjs"
@@ -1507,6 +1524,21 @@ jobs:
         run: |
           make starlte_defconfig
           xnu/apply.sh
+          if [ -s drivers/power/exynos/hakios.p1596_diag_impl.h ]; then
+            XNU_TREE="$(OS_PROFILE_QUIET=1 python3 tools/os-profile.py get src)"
+            for spec in drivers/power/exynos/hakios.exynos_cpufreq.c \
+              drivers/soc/exynos/hakios.exynos_acpm.c \
+              drivers/display/dpu/hakios.exynos_dpu.c \
+              drivers/gpu/mali/hakios.mali.c \
+              drivers/media/mfc/hakios.exynos_mfc.c \
+              drivers/core/hakios.stubs.c \
+              drivers/power/exynos/hakios.p1596_diag.h \
+              drivers/power/exynos/hakios.p1596_diag_impl.h; do
+              cmp "$spec" "$XNU_TREE/bsd/dev/${spec##*/}" ||
+                { echo "::error::P1596-DIAG staged mismatch: $spec"; exit 1; }
+            done
+            echo 'P1596-DIAG exact staged XNU sources verified'
+          fi
           if [ "${{ steps.sources.outputs.p12751 }}" = 1 ]; then
             XNU_TREE="$(OS_PROFILE_QUIET=1 python3 tools/os-profile.py get src)"
             cmp drivers/power/exynos/hakios.p12751.h "$XNU_TREE/bsd/dev/hakios.p12751.h" || {
@@ -2017,6 +2049,10 @@ jobs:
           if [ "${{ steps.sources.outputs.p1279 }}" = 1 ]; then
             mkdir -p "$W/host-evidence"
             cp "$W/k/devices/starlte/tools/s9-rev1596-auto.ps1" "$W/k/devices/starlte/tools/s9-rev1595-auto.ps1" "$W/k/devices/starlte/tools/s9-rev1594-auto.ps1" "$W/k/devices/starlte/tools/s9-rev1593-auto.ps1" "$W/k/devices/starlte/tools/s9-rev1592-auto.ps1" "$W/k/devices/starlte/tools/s9-rev1591-auto.ps1" "$W/k/devices/starlte/tools/s9-rev1590-auto.ps1" "$W/k/devices/starlte/tools/p1590-profile.mjs" "$W/host-evidence/"
+            if [ -f "$W/k/devices/starlte/tools/p1596-diag-parse.mjs" ]; then
+              cp "$W/k/devices/starlte/tools/p1596-diag-parse.mjs" "$W/k/devices/starlte/tools/test-p1596-diag.mjs" "$W/host-evidence/"
+              cp "$W/k/devices/starlte/docs/p1596-diag.md" "$W/host-evidence/"
+            fi
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
           fi
           rm -rf "$P"
