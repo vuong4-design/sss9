@@ -2078,6 +2078,14 @@ jobs:
             if [ -f "$W/k/devices/starlte/tools/p1596-diag-parse.mjs" ]; then
               cp "$W/k/devices/starlte/tools/p1596-diag-parse.mjs" "$W/k/devices/starlte/tools/test-p1596-diag.mjs" "$W/host-evidence/"
               cp "$W/k/devices/starlte/docs/p1596-diag.md" "$W/host-evidence/"
+              if [ -f "$W/k/devices/starlte/tools/p1596-diag-serial.mjs" ]; then
+                cp "$W/k/devices/starlte/tools/p1596-diag-serial.mjs" "$W/k/devices/starlte/tools/p1596-hostv2-coverage.mjs" "$W/k/devices/starlte/tools/test-p1596-hostv2.mjs" "$W/k/devices/starlte/tools/test-p1596-hostv2-collector.ps1" "$W/host-evidence/"
+                cp "$W/k/devices/starlte/docs/p1596-hostv2.md" "$W/host-evidence/"
+                if [ -f "$W/k/devices/starlte/tools/p1596-poster-usb-forensics.mjs" ]; then
+                  cp "$W/k/devices/starlte/tools/p1596-poster-usb-forensics.mjs" "$W/k/devices/starlte/tools/test-p1596-poster-usb-forensics.mjs" "$W/host-evidence/"
+                  cp "$W/k/devices/starlte/docs/p1596-poster-usb-forensics.md" "$W/host-evidence/"
+                fi
+              fi
             fi
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
           fi

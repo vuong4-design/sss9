@@ -25,10 +25,11 @@ let r=node();assert.equal(r.status,0,r.stderr);
 let out=JSON.parse(fs.readFileSync(outfile,'utf8'));
 assert.equal(out.wakeAndReentry.length,1);
 assert.equal(out.wakeAndReentry[0].restore,'RESTORE_OK');
-assert.equal(out.wakeAndReentry[0].firstWake,'MULTIPLE_SOURCES_ORDER_UNKNOWN');
+assert.equal(out.wakeAndReentry[0].firstWake,'UNKNOWN'); // event 5 is RESTORE_BEGIN, not WAKE
+assert.equal(out.wakeAndReentry[0].sourceMask,null);
 assert.equal(out.clockEvidence[1].state,'PLL_INVALID');
 assert.equal(out.traceQuality.traceRecords,3);
-assert.equal(out.residencyAndThermal[1].governorResidencyPercent,50);
+assert.equal(out.residencyAndThermal[1].burstOnly.governorResidencyPercent,50);
 for(const b of data.diagTrace.batches)b.pages[0].rows=record(1,3)+','+record(3,6);
 fs.writeFileSync(infile,JSON.stringify(data));r=node();assert.equal(r.status,0,r.stderr);
 out=JSON.parse(fs.readFileSync(outfile,'utf8'));assert.equal(out.traceQuality.missingSeqInsideObservedRange,1);
