@@ -97,6 +97,23 @@ From GitHub Actions > s9-installer > Run workflow:
 - ssh_auth=alpine (default when SSH is enabled; root/alpine, no client key or GitHub SSH secret)
 - alternatively ssh_auth=key (requires S9_DEBUG_SSH_PUBKEY, protects root on shared Wi-Fi)
 
+### First boot and packaged permissions
+
+The SSH key-generation step uses `umask 077` in a subshell only. The
+installer reads back the final APFS inodes before packing: test the public
+`/redwood` directories and SpringBoard libraries as well as the private SSH
+directory/key modes. Do not chmod the user's persistent data or change
+authentication to fix a bad image.
+
+The opt-in SSH job waits independently of SpringBoard for `jb_seed` to
+publish the matching prefix (including the selected auth mode) and the
+account databases. It does not run from the stale prefix or restart in a
+loop if it cannot become ready in four minutes. Look for
+`p1596-ssh: matching prefix and account databases ready` and then OpenSSH's
+listening message on serial. The readiness message alone does not prove
+a listener or successful authentication. The existing prefix migration
+keeps the prior copy as `/private/var/jb.old-*` when reseeding.
+
 No kernel rebuild change is needed to enable ALLOW: stock mkjobs.py already
 supports it, so the existing P1596 kernel SHA remains pinned.
 

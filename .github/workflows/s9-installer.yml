@@ -1888,34 +1888,41 @@ jobs:
             export ELLEKIT=
             export PREINSTALL="debianutils launchctl unzip ldid libplist3"
           fi
+          # Public userland needs normal permissions, regardless of the runner's mask.
+          umask 022
           # Validate the stock job-generator ALLOW path and safe SSH packaging contract offline.
           python3 devices/starlte/tools/test-p1596-crash-debug-config.py "$W/k"
           python3 devices/starlte/tools/test-p1596-ssh-alpine-debug.py "$W/k"
+          python3 -B devices/starlte/tools/test-p1596-ssh-packaging.py "$W/k"
           # P1596 crash reporting opt-in: mkjobs.py already honors ALLOW for on-demand jobs.
           # Keep existing thermal/charger protections: crash reporting itself can add heat.
           if [ "$CRASH_DIAGNOSTICS" = true ]; then export ALLOW='ReportCrash osanalytics'; else unset ALLOW; fi
           # The installer ordinarily overrides mk-jb's OpenSSH package defaults.
           if [ "$SSH_DEBUG" = true ]; then
             export PREINSTALL="$PREINSTALL openssh-server openssh-client openssh-sftp-server libssl3 libmd0"
-            mkdir -p ssh
-            umask 077
-            if [ "$SSH_AUTH" = key ]; then
-              printf '%s\n' "$DEBUG_SSH_PUBKEY" > ssh/authorized_keys
-              [ "$(wc -l < ssh/authorized_keys)" -eq 1 ] &&
-                grep -Eq '^ssh-ed25519 [A-Za-z0-9+/]+={0,3}([[:space:]]|$)' ssh/authorized_keys &&
-                ssh-keygen -lf ssh/authorized_keys >/dev/null 2>&1 ||
-                { echo '::error::S9_DEBUG_SSH_PUBKEY must be one valid ssh-ed25519 PUBLIC key'; exit 1; }
-            else
-              # build.sh requires authorized_keys to include the sshd launchd job;
-              # discard a throwaway private key and disable public-key login in the service.
-              ssh-keygen -q -t ed25519 -N '' -f ssh/unused_login -C 'p1596-unused' || exit 1
-              cp ssh/unused_login.pub ssh/authorized_keys
-              rm -f ssh/unused_login ssh/unused_login.pub
-            fi
-            ssh-keygen -q -t ed25519 -N '' -f ssh/ssh_host_ed25519_key -C 's9-p1596-debug-host' ||
-              { echo '::error::failed to generate per-build SSH host key'; exit 1; }
-            chmod 600 ssh/authorized_keys ssh/ssh_host_ed25519_key
-            ssh-keygen -lf ssh/ssh_host_ed25519_key.pub | tee "$W/P1596-SSH-HOST-FINGERPRINT.txt"
+            # Only this subprocess needs a restrictive mask; protect the key files, not /redwood.
+            (
+              umask 077
+              mkdir -p ssh
+              chmod 700 ssh
+              if [ "$SSH_AUTH" = key ]; then
+                printf '%s\n' "$DEBUG_SSH_PUBKEY" > ssh/authorized_keys
+                [ "$(wc -l < ssh/authorized_keys)" -eq 1 ] &&
+                  grep -Eq '^ssh-ed25519 [A-Za-z0-9+/]+={0,3}([[:space:]]|$)' ssh/authorized_keys &&
+                  ssh-keygen -lf ssh/authorized_keys >/dev/null 2>&1 ||
+                  { echo '::error::S9_DEBUG_SSH_PUBKEY must be one valid ssh-ed25519 PUBLIC key'; exit 1; }
+              else
+                # build.sh requires authorized_keys to include the sshd launchd job;
+                # discard a throwaway private key and disable public-key login in the service.
+                ssh-keygen -q -t ed25519 -N '' -f ssh/unused_login -C 'p1596-unused' || exit 1
+                cp ssh/unused_login.pub ssh/authorized_keys
+                rm -f ssh/unused_login ssh/unused_login.pub
+              fi
+              ssh-keygen -q -t ed25519 -N '' -f ssh/ssh_host_ed25519_key -C 's9-p1596-debug-host' ||
+                { echo '::error::failed to generate per-build SSH host key'; exit 1; }
+              chmod 600 ssh/authorized_keys ssh/ssh_host_ed25519_key
+              ssh-keygen -lf ssh/ssh_host_ed25519_key.pub | tee "$W/P1596-SSH-HOST-FINGERPRINT.txt"
+            )
             echo "P1596 SSH: private per-build host key, auth=$SSH_AUTH"
           fi
           tools/mk-jb.sh > "$W/mk-jb.log" 2>&1 || { tail -60 "$W/mk-jb.log"; exit 1; }
@@ -1923,6 +1930,13 @@ jobs:
             # Modify only disposable CI checkout before root/system images are assembled.
             P1596_ALPINE_SSH_DEBUG=1 python3 devices/starlte/tools/p1596-ssh-alpine-debug.py stage \
               jb/root/var/jb/etc/master.passwd userland/com.hakios.sshd.plist || exit 1
+          fi
+          if [ "$SSH_DEBUG" = true ]; then
+            test -s jb/.stamp || { echo '::error::missing Procursus prefix stamp'; exit 1; }
+            # The existing jb_seed migration preserves the old prefix on a change.
+            # Distinguish auth modes so a stale password database cannot admit SSH.
+            printf '\np1596-ssh-auth=%s\n' "$SSH_AUTH" >> jb/.stamp
+            python3 -B devices/starlte/tools/p1596-ssh-packaging.py stage "$W/k"
           fi
           # SafariViewService's container-required names MobileSafari's data container.  A first
           # boot's LaunchServices record can be made before that container exists and keep
@@ -2055,6 +2069,7 @@ jobs:
               strings userland/root/bin/record_test | grep -F 'kTCCServiceMicrophone' >/dev/null || { echo '::error::P127542 microphone entitlement missing'; exit 1; }
               ;;
           esac
+          python3 -B devices/starlte/tools/p1596-ssh-packaging.py audit "$W/k" "$SSH_DEBUG"
           ls -la userland/root.apfs userland/system.apfs
 
       - name: S9 installer (only requested device kernels), USERDATA formatted

@@ -36,7 +36,10 @@ def check_plist(path, alpine):
         job = plistlib.load(stream)
     require(job.get("Label") == "com.hakios.sshd", "unexpected launchd job")
     args = job.get("ProgramArguments")
-    require(isinstance(args, list) and args[0] == "/var/jb/usr/sbin/sshd", "unexpected SSH program")
+    require(isinstance(args, list) and bool(args), "missing SSH arguments")
+    if args[0] == "/redwood/bin/p1596-ssh-ready":
+        args = args[1:]
+    require(args[:2] == ["/var/jb/usr/sbin/sshd", "-D"], "unexpected SSH program")
     opts = {args[i + 1] for i, item in enumerate(args[:-1]) if item == "-o"}
     base = {"UsePAM=no", "AuthorizedKeysFile=/var/root/.ssh/authorized_keys"}
     require(base.issubset(opts), "SSH missing key-only baseline")
