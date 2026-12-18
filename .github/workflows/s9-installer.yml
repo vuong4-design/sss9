@@ -51,6 +51,14 @@ on:
         description: ElleKit and PreferenceLoader in the jailbreak prefix (tweak injection; on by default)
         type: boolean
         default: true
+      crash_diagnostics:
+        description: "Opt-in debug: include ReportCrash and osanalytics; crash loops may raise CPU, heat, and USERDATA writes."
+        type: boolean
+        default: false
+      ssh_debug:
+        description: "Opt-in OpenSSH/SFTP (key-only root via Wi-Fi); requires secret S9_DEBUG_SSH_PUBKEY (single ssh-ed25519 public key)."
+        type: boolean
+        default: false
       userdata_blocks:
         description: "Devices to build and format, as DEVICE=BLOCKS of 4096 bytes (test S9: starlte=13917184); only listed models are packaged. WARNING: formats USERDATA and erases Android data"
         default: "starlte=13917184"
@@ -91,9 +99,20 @@ jobs:
           METAL_ENABLED: ${{ inputs.metal }}
           FPS_ENABLED: ${{ inputs.fps }}
           TWEAKS_ENABLED: ${{ inputs.tweaks }}
+          CRASH_DIAGNOSTICS: ${{ inputs.crash_diagnostics }}
+          SSH_DEBUG: ${{ inputs.ssh_debug }}
+          DEBUG_SSH_PUBKEY: ${{ secrets.S9_DEBUG_SSH_PUBKEY }}
           METAL_ARGS: ${{ inputs.metal && 'metal=2 camtl=0' || 'metal=0' }}
           FPS_ARGS: ${{ (inputs.fps || inputs.metal) && 'fps_log=1' || '' }}
         run: |
+          # Crash/SSH must be explicitly opted in. Reject a missing SSH public key before expensive build.
+          case "$CRASH_DIAGNOSTICS:$SSH_DEBUG" in
+            true:true|true:false|false:true|false:false) ;;
+            *) echo '::error::invalid diagnostic switches'; exit 1 ;;
+          esac
+          if [ "$SSH_DEBUG" = true ] && [ -z "$DEBUG_SSH_PUBKEY" ]; then
+            echo '::error::ssh_debug requires secret S9_DEBUG_SSH_PUBKEY (one ssh-ed25519 PUBLIC key, never the private key)'; exit 1
+          fi
           # P1596-DIAG: fail fast on a different boot profile or installer
           # branch. No safety changes and no new boot-time experiment flags.
           if [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-installer ] && [ "$KERNEL_REF" != s9/p1596-diag ]; then
@@ -1830,6 +1849,9 @@ jobs:
         working-directory: /mnt/w/k
         env:
           TWEAKS: ${{ inputs.tweaks }}
+          CRASH_DIAGNOSTICS: ${{ inputs.crash_diagnostics }}
+          SSH_DEBUG: ${{ inputs.ssh_debug }}
+          DEBUG_SSH_PUBKEY: ${{ secrets.S9_DEBUG_SSH_PUBKEY }}
           # vmd=0 removes com.apple.voicemail.vmd from the small root (mkjobs.py). It is read here,
           # when the image is built, not at run time; the same token is also passed on as a boot arg.
           VMD: ${{ contains(inputs.boot_args, 'vmd=0') && '0' || '' }}
@@ -1855,6 +1877,27 @@ jobs:
             export ELLEKIT=
             export PREINSTALL="debianutils launchctl unzip ldid libplist3"
           fi
+          # Validate the stock job-generator ALLOW path and safe SSH packaging contract offline.
+          python3 devices/starlte/tools/test-p1596-crash-debug-config.py "$W/k"
+          # P1596 crash reporting opt-in: mkjobs.py already honors ALLOW for on-demand jobs.
+          # Keep existing thermal/charger protections: crash reporting itself can add heat.
+          if [ "$CRASH_DIAGNOSTICS" = true ]; then export ALLOW='ReportCrash osanalytics'; else unset ALLOW; fi
+          # The installer ordinarily overrides mk-jb's OpenSSH package defaults.
+          if [ "$SSH_DEBUG" = true ]; then
+            export PREINSTALL="$PREINSTALL openssh-server openssh-client openssh-sftp-server libssl3 libmd0"
+            mkdir -p ssh
+            umask 077
+            printf '%s\n' "$DEBUG_SSH_PUBKEY" > ssh/authorized_keys
+            [ "$(wc -l < ssh/authorized_keys)" -eq 1 ] &&
+              grep -Eq '^ssh-ed25519 [A-Za-z0-9+/]+={0,3}([[:space:]]|$)' ssh/authorized_keys &&
+              ssh-keygen -lf ssh/authorized_keys >/dev/null 2>&1 ||
+              { echo '::error::S9_DEBUG_SSH_PUBKEY must be one valid ssh-ed25519 PUBLIC key'; exit 1; }
+            ssh-keygen -q -t ed25519 -N '' -f ssh/ssh_host_ed25519_key -C 's9-p1596-debug-host' ||
+              { echo '::error::failed to generate per-build SSH host key'; exit 1; }
+            chmod 600 ssh/authorized_keys ssh/ssh_host_ed25519_key
+            ssh-keygen -lf ssh/ssh_host_ed25519_key.pub | tee "$W/P1596-SSH-HOST-FINGERPRINT.txt"
+            echo 'P1596 SSH: unique private host key created on runner; root key-only login configured'
+          fi
           tools/mk-jb.sh > "$W/mk-jb.log" 2>&1 || { tail -60 "$W/mk-jb.log"; exit 1; }
           # SafariViewService's container-required names MobileSafari's data container.  A first
           # boot's LaunchServices record can be made before that container exists and keep
@@ -1871,6 +1914,11 @@ jobs:
           test -x jb/root/var/jb/usr/bin/ipainstaller
           test -x jb/root/var/jb/usr/bin/unzip
           test -x jb/root/var/jb/usr/bin/ldid
+          if [ "$SSH_DEBUG" = true ]; then
+            test -x jb/root/var/jb/usr/sbin/sshd && test -x jb/root/var/jb/usr/bin/ssh &&
+              find jb/root/var/jb -type f -name sftp-server -print -quit | grep -q . ||
+              { echo '::error::OpenSSH, ssh or SFTP binary missing from packaged prefix'; exit 1; }
+          fi
           if [ "$TWEAKS" = "true" ]; then
             test -d jb/root/var/jb/usr/lib/TweakInject || { echo "::error::ElleKit did not install (no usr/lib/TweakInject): does the kernel ref's tools/mk-jb.sh support ELLEKIT?"; exit 1; }
             # ElleKit ships TweakLoader.dylib as an absolute link to /var/jb/usr/lib/ellekit/
@@ -1897,6 +1945,26 @@ jobs:
           (source ./xnu-env.sh && cd userland && GL=1 NO_AIR=1 REST=1 ALONE=1 RC=rc.launchd BT=1 DEVICE=starlte JB_KEPT_ONLY=1 bash build.sh) > "$W/userland.log" 2>&1 ||
             { tail -100 "$W/userland.log"; find xnu-deps/build -name '*.rej' -print -exec cat {} \; 2>/dev/null; exit 1; }
           tail -5 "$W/userland.log"
+          # Fail closed: ALLOW alone cannot prove the required launchd jobs survived packaging.
+          if [ "$CRASH_DIAGNOSTICS" = true ]; then
+            for svc in ReportCrash osanalytics; do
+              find userland/root/LaunchDaemons -maxdepth 1 -type f -name "*$svc*.plist" -print -quit | grep -q . ||
+                { echo "::error::diagnostic launchd job missing from image: $svc"; exit 1; }
+            done
+            echo 'P1596 crash jobs included; production of .ips requires on-device validation'
+          fi
+          if [ "$SSH_DEBUG" = true ]; then
+            test -s userland/root/LaunchDaemons/com.hakios.sshd.plist &&
+              test -s userland/root/var/root/.ssh/authorized_keys &&
+              test -s userland/root/var/root/.ssh/ssh_host_ed25519_key &&
+              grep -Fq '/private/var/root/.ssh' userland/root/etc/var.skel ||
+              { echo '::error::SSH daemon or persistent key staging missing'; exit 1; }
+            echo 'P1596 SSH service and persistent keys packaged (runtime not yet validated)'
+          else
+            test ! -e userland/root/LaunchDaemons/com.hakios.sshd.plist ||
+              { echo '::error::unexpected SSH service without ssh_debug input'; exit 1; }
+          fi
+          printf 'p1596-debug-image: crash_diagnostics=%s ssh_debug=%s scope=build_only_not_runtime\n' "$CRASH_DIAGNOSTICS" "$SSH_DEBUG" > "$W/P1596-DEBUG-BUILD.txt"
           if [ "${{ steps.sources.outputs.p1279 }}" = 1 ]; then
             printf 'p1590-build: kernel_commit=%s installer_commit=%s\n' "$(git -C "$W/k" rev-parse HEAD)" "$GITHUB_SHA" > "$W/P1590-JOB-AUDIT.txt"
             grep -E '^p158[569]-job-' "$W/userland.log" >> "$W/P1590-JOB-AUDIT.txt"
@@ -2098,6 +2166,9 @@ jobs:
               fi
             fi
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
+            cp "$W/k/devices/starlte/tools/test-p1596-crash-debug-config.py" "$W/k/devices/starlte/docs/p1596-crash-ssh-debug.md" "$W/host-evidence/"
+            test ! -f "$W/P1596-DEBUG-BUILD.txt" || cp "$W/P1596-DEBUG-BUILD.txt" "$W/host-evidence/"
+            test ! -f "$W/P1596-SSH-HOST-FINGERPRINT.txt" || cp "$W/P1596-SSH-HOST-FINGERPRINT.txt" "$W/host-evidence/"
           fi
           rm -rf "$P"
           ls -la "$A"
