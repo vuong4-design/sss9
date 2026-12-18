@@ -1,4 +1,4 @@
-# P1596 crash-report image: ReportCrash / osanalytics + optional key-only OpenSSH
+# P1596 crash-report image: ReportCrash / osanalytics + optional OpenSSH (root/alpine debug)
 
 This is an opt-in build-time feature in the **installer workflow branch**
 fix/s9-p1596-diag-installer. It DOES NOT alter the kernel, P1596 diagnostic
@@ -24,21 +24,45 @@ The two new workflow_dispatch switches both default to false:
 - ssh_debug=true: append openssh-server, openssh-client,
   openssh-sftp-server, libssl3, libmd0 to the pinned Procursus package
   preinstall. The underlying s-kernel userland/build.sh already stages
-  ssh/authorized_keys and per-build host keys into /var/root/.ssh and
-  includes the com.hakios.sshd.plist launchd job when a key is provided.
-  Use key-only root login; no password authentication. The workflow
-  generates a NEW Ed25519 host key per build, never checks it into git,
-  and prints the PUBLIC host-key fingerprint in the build log and the
-  encrypted artifact's host-evidence directory.
-  These files alone cannot guarantee Wi-Fi service or sshd operation on
-  the phone. The build fails if required package binaries, SSH job or
-  persistent key staging are missing.
+  a per-build host key and includes the com.hakios.sshd.plist launchd job.
+  The new ssh_auth input chooses `alpine` (default; root/alpine password,
+  no user SSH key required) or `key` (the previous protected key-only
+  configuration, with GitHub Secret S9_DEBUG_SSH_PUBKEY). The password
+  mode changes only the DISPOSABLE CI copy of the SSH plist and the
+  Procursus root password hash before creating the system image. It
+  does NOT change the pinned kernel commit. Password auth is root-only;
+  public-key auth is disabled in that mode. A throwaway build-only key
+  is discarded after making build.sh include sshd. The workflow
+  generates a NEW Ed25519 SSH host key per build and publishes its
+  fingerprint in encrypted Host Evidence. These files alone cannot
+  guarantee Wi-Fi/sshd or Darwin crypt verification at runtime.
+  The build fails if required package binaries, SSH job or credentials
+  are missing.
 - false/false: previous package list and launchd job behavior unchanged.
 
-## Creating your SSH client key (PC / Windows PowerShell)
+## Fast debug mode: root/alpine (NO client SSH key)
 
-Use an existing trusted Ed25519 public key, or create a NEW, device-specific
-one on the PC:
+Use `ssh_debug=true` and `ssh_auth=alpine`; no S9_DEBUG_SSH_PUBKEY
+secret or client keypair is needed. After verifying the per-build SSH
+host fingerprint, connect from Windows:
+
+    ssh root@DEVICE_IP
+
+Password: `alpine`.
+
+This is **not an Apple iPhone default**: it is the familiar historical
+jailbreak SSH password, explicitly set in this diagnostic image.
+The credentials are PUBLIC and permit ROOT access. Use **only** on an
+isolated/trusted Wi-Fi network with no port forwarding or Internet-exposed
+SSH. Disable ssh_debug or revert to key-only for any non-debug use.
+A new image build and an on-device test are still required; successful
+workstation tests of MD5-crypt and launchd configuration are NOT proof
+that this port's runtime accepts the password.
+
+## Alternative: key-only SSH (ssh_auth=key)
+
+If you want key-only mode instead, use an existing trusted Ed25519 public
+key, or create a NEW, device-specific one on the PC:
 
     ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\s9_debug" -C "s9-debug"
 
@@ -69,14 +93,15 @@ From GitHub Actions > s9-installer > Run workflow:
 - metal=true, fps=false, tweaks=true
 - partition=SYSTEM, time_limit=0, userdata_blocks=starlte=13917184
 - crash_diagnostics=true
-- ssh_debug=true if an SSH public key secret has been provisioned;
-  otherwise false (the phone may then need a separately installed SSH)
+- ssh_debug=true
+- ssh_auth=alpine (default when SSH is enabled; root/alpine, no client key or GitHub SSH secret)
+- alternatively ssh_auth=key (requires S9_DEBUG_SSH_PUBKEY, protects root on shared Wi-Fi)
 
 No kernel rebuild change is needed to enable ALLOW: stock mkjobs.py already
 supports it, so the existing P1596 kernel SHA remains pinned.
 
 The final build verifies the exact generated launchd jobs, Procursus
-OpenSSH binaries, SSH key persistence and absence of sshd when not
+OpenSSH binaries, SSH credential staging and absence of sshd when not
 selected. Host Evidence contains P1596-DEBUG-BUILD.txt, and with SSH
 P1596-SSH-HOST-FINGERPRINT.txt. A GitHub Actions build has NOT been
 triggered or tested as part of this change.
@@ -97,7 +122,13 @@ can be CPU intensive when PridePosterExtension crashes repeatedly.
 When Wi-Fi is up and sshd is confirmed running, get the assigned IP
 through the existing device console (for example: ifconfig en0). On the
 Windows PC, verify the SSH host fingerprint matches the build's
-P1596-SSH-HOST-FINGERPRINT.txt, then:
+P1596-SSH-HOST-FINGERPRINT.txt, then (ssh_auth=alpine):
+
+    ssh root@DEVICE_IP
+
+    # password: alpine
+
+For ssh_auth=key instead:
 
     ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\s9_debug" root@DEVICE_IP
 
@@ -106,7 +137,11 @@ To check for crash reports read-only:
     ls -la /private/var/mobile/Library/Logs/CrashReporter/
     ls -la /private/var/logs/CrashReporter/
 
-If SSH/SFTP works, from PowerShell:
+If SSH/SFTP works, from PowerShell in root/alpine mode:
+
+    sftp root@DEVICE_IP
+
+For key mode use:
 
     sftp -i "$env:USERPROFILE\.ssh\s9_debug" root@DEVICE_IP
 
@@ -135,7 +170,10 @@ timestamp/boot provenance matches the capture.
 
 This tests the exact existing mkjobs.py DENY/ALLOW behavior in synthetic
 files, removing RunAtLoad and KeepAlive for on-demand crash services,
-plus the preexisting SSH key-only policy and installer build switches.
+plus the preexisting SSH key-only policy, explicit root/alpine overlay,
+and installer build switches. The root password is stored as a salted
+MD5-crypt hash, not as plaintext. Runtime authentication has not yet
+been verified on the S9.
 No network, SSH, device, sysctl, kernel edits, build or flash in this test.
 
 A real end-to-end confirmation still needs a full CI installer build

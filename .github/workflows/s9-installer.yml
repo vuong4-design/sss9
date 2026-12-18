@@ -56,9 +56,16 @@ on:
         type: boolean
         default: false
       ssh_debug:
-        description: "Opt-in OpenSSH/SFTP (key-only root via Wi-Fi); requires secret S9_DEBUG_SSH_PUBKEY (single ssh-ed25519 public key)."
+        description: "Opt-in OpenSSH/SFTP via Wi-Fi; choose ssh_auth=alpine or key. Off by default."
         type: boolean
         default: false
+      ssh_auth:
+        description: "Password root/alpine for isolated debug LAN; key requires S9_DEBUG_SSH_PUBKEY. Only used if ssh_debug=true."
+        type: choice
+        options:
+          - alpine
+          - key
+        default: alpine
       userdata_blocks:
         description: "Devices to build and format, as DEVICE=BLOCKS of 4096 bytes (test S9: starlte=13917184); only listed models are packaged. WARNING: formats USERDATA and erases Android data"
         default: "starlte=13917184"
@@ -101,6 +108,7 @@ jobs:
           TWEAKS_ENABLED: ${{ inputs.tweaks }}
           CRASH_DIAGNOSTICS: ${{ inputs.crash_diagnostics }}
           SSH_DEBUG: ${{ inputs.ssh_debug }}
+          SSH_AUTH: ${{ inputs.ssh_auth }}
           DEBUG_SSH_PUBKEY: ${{ secrets.S9_DEBUG_SSH_PUBKEY }}
           METAL_ARGS: ${{ inputs.metal && 'metal=2 camtl=0' || 'metal=0' }}
           FPS_ARGS: ${{ (inputs.fps || inputs.metal) && 'fps_log=1' || '' }}
@@ -110,9 +118,11 @@ jobs:
             true:true|true:false|false:true|false:false) ;;
             *) echo '::error::invalid diagnostic switches'; exit 1 ;;
           esac
-          if [ "$SSH_DEBUG" = true ] && [ -z "$DEBUG_SSH_PUBKEY" ]; then
-            echo '::error::ssh_debug requires secret S9_DEBUG_SSH_PUBKEY (one ssh-ed25519 PUBLIC key, never the private key)'; exit 1
+          case "$SSH_AUTH" in alpine|key) ;; *) echo '::error::ssh_auth must be alpine or key'; exit 1 ;; esac
+          if [ "$SSH_DEBUG" = true ] && [ "$SSH_AUTH" = key ] && [ -z "$DEBUG_SSH_PUBKEY" ]; then
+            echo '::error::ssh_auth=key requires secret S9_DEBUG_SSH_PUBKEY (public key only)'; exit 1
           fi
+          if [ "$SSH_DEBUG" = true ] && [ "$SSH_AUTH" = alpine ]; then echo '::warning::root/alpine is publicly known; do not expose debug SSH to shared networks or Internet'; fi
           # P1596-DIAG: fail fast on a different boot profile or installer
           # branch. No safety changes and no new boot-time experiment flags.
           if [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-installer ] && [ "$KERNEL_REF" != s9/p1596-diag ]; then
@@ -1851,6 +1861,7 @@ jobs:
           TWEAKS: ${{ inputs.tweaks }}
           CRASH_DIAGNOSTICS: ${{ inputs.crash_diagnostics }}
           SSH_DEBUG: ${{ inputs.ssh_debug }}
+          SSH_AUTH: ${{ inputs.ssh_auth }}
           DEBUG_SSH_PUBKEY: ${{ secrets.S9_DEBUG_SSH_PUBKEY }}
           # vmd=0 removes com.apple.voicemail.vmd from the small root (mkjobs.py). It is read here,
           # when the image is built, not at run time; the same token is also passed on as a boot arg.
@@ -1879,6 +1890,7 @@ jobs:
           fi
           # Validate the stock job-generator ALLOW path and safe SSH packaging contract offline.
           python3 devices/starlte/tools/test-p1596-crash-debug-config.py "$W/k"
+          python3 devices/starlte/tools/test-p1596-ssh-alpine-debug.py "$W/k"
           # P1596 crash reporting opt-in: mkjobs.py already honors ALLOW for on-demand jobs.
           # Keep existing thermal/charger protections: crash reporting itself can add heat.
           if [ "$CRASH_DIAGNOSTICS" = true ]; then export ALLOW='ReportCrash osanalytics'; else unset ALLOW; fi
@@ -1887,18 +1899,31 @@ jobs:
             export PREINSTALL="$PREINSTALL openssh-server openssh-client openssh-sftp-server libssl3 libmd0"
             mkdir -p ssh
             umask 077
-            printf '%s\n' "$DEBUG_SSH_PUBKEY" > ssh/authorized_keys
-            [ "$(wc -l < ssh/authorized_keys)" -eq 1 ] &&
-              grep -Eq '^ssh-ed25519 [A-Za-z0-9+/]+={0,3}([[:space:]]|$)' ssh/authorized_keys &&
-              ssh-keygen -lf ssh/authorized_keys >/dev/null 2>&1 ||
-              { echo '::error::S9_DEBUG_SSH_PUBKEY must be one valid ssh-ed25519 PUBLIC key'; exit 1; }
+            if [ "$SSH_AUTH" = key ]; then
+              printf '%s\n' "$DEBUG_SSH_PUBKEY" > ssh/authorized_keys
+              [ "$(wc -l < ssh/authorized_keys)" -eq 1 ] &&
+                grep -Eq '^ssh-ed25519 [A-Za-z0-9+/]+={0,3}([[:space:]]|$)' ssh/authorized_keys &&
+                ssh-keygen -lf ssh/authorized_keys >/dev/null 2>&1 ||
+                { echo '::error::S9_DEBUG_SSH_PUBKEY must be one valid ssh-ed25519 PUBLIC key'; exit 1; }
+            else
+              # build.sh requires authorized_keys to include the sshd launchd job;
+              # discard a throwaway private key and disable public-key login in the service.
+              ssh-keygen -q -t ed25519 -N '' -f ssh/unused_login -C 'p1596-unused' || exit 1
+              cp ssh/unused_login.pub ssh/authorized_keys
+              rm -f ssh/unused_login ssh/unused_login.pub
+            fi
             ssh-keygen -q -t ed25519 -N '' -f ssh/ssh_host_ed25519_key -C 's9-p1596-debug-host' ||
               { echo '::error::failed to generate per-build SSH host key'; exit 1; }
             chmod 600 ssh/authorized_keys ssh/ssh_host_ed25519_key
             ssh-keygen -lf ssh/ssh_host_ed25519_key.pub | tee "$W/P1596-SSH-HOST-FINGERPRINT.txt"
-            echo 'P1596 SSH: unique private host key created on runner; root key-only login configured'
+            echo "P1596 SSH: private per-build host key, auth=$SSH_AUTH"
           fi
           tools/mk-jb.sh > "$W/mk-jb.log" 2>&1 || { tail -60 "$W/mk-jb.log"; exit 1; }
+          if [ "$SSH_DEBUG" = true ] && [ "$SSH_AUTH" = alpine ]; then
+            # Modify only disposable CI checkout before root/system images are assembled.
+            P1596_ALPINE_SSH_DEBUG=1 python3 devices/starlte/tools/p1596-ssh-alpine-debug.py stage \
+              jb/root/var/jb/etc/master.passwd userland/com.hakios.sshd.plist || exit 1
+          fi
           # SafariViewService's container-required names MobileSafari's data container.  A first
           # boot's LaunchServices record can be made before that container exists and keep
           # /var/mobile, which leaves Google's native sign-in sheet unable to start the view
@@ -1959,12 +1984,16 @@ jobs:
               test -s userland/root/var/root/.ssh/ssh_host_ed25519_key &&
               grep -Fq '/private/var/root/.ssh' userland/root/etc/var.skel ||
               { echo '::error::SSH daemon or persistent key staging missing'; exit 1; }
-            echo 'P1596 SSH service and persistent keys packaged (runtime not yet validated)'
+            if [ "$SSH_AUTH" = alpine ]; then
+              python3 devices/starlte/tools/p1596-ssh-alpine-debug.py audit \
+                jb/root/var/jb/etc/master.passwd userland/root/LaunchDaemons/com.hakios.sshd.plist || exit 1
+            fi
+            echo "P1596 SSH service and credentials staged: auth=$SSH_AUTH (runtime not validated)"
           else
             test ! -e userland/root/LaunchDaemons/com.hakios.sshd.plist ||
               { echo '::error::unexpected SSH service without ssh_debug input'; exit 1; }
           fi
-          printf 'p1596-debug-image: crash_diagnostics=%s ssh_debug=%s scope=build_only_not_runtime\n' "$CRASH_DIAGNOSTICS" "$SSH_DEBUG" > "$W/P1596-DEBUG-BUILD.txt"
+          printf 'p1596-debug-image: crash_diagnostics=%s ssh_debug=%s ssh_auth=%s scope=build_only_not_runtime\n' "$CRASH_DIAGNOSTICS" "$SSH_DEBUG" "$SSH_AUTH" > "$W/P1596-DEBUG-BUILD.txt"
           if [ "${{ steps.sources.outputs.p1279 }}" = 1 ]; then
             printf 'p1590-build: kernel_commit=%s installer_commit=%s\n' "$(git -C "$W/k" rev-parse HEAD)" "$GITHUB_SHA" > "$W/P1590-JOB-AUDIT.txt"
             grep -E '^p158[569]-job-' "$W/userland.log" >> "$W/P1590-JOB-AUDIT.txt"
@@ -2166,7 +2195,7 @@ jobs:
               fi
             fi
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
-            cp "$W/k/devices/starlte/tools/test-p1596-crash-debug-config.py" "$W/k/devices/starlte/docs/p1596-crash-ssh-debug.md" "$W/host-evidence/"
+            cp "$W/k/devices/starlte/tools/test-p1596-crash-debug-config.py" "$W/k/devices/starlte/tools/p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/tools/test-p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/docs/p1596-crash-ssh-debug.md" "$W/host-evidence/"
             test ! -f "$W/P1596-DEBUG-BUILD.txt" || cp "$W/P1596-DEBUG-BUILD.txt" "$W/host-evidence/"
             test ! -f "$W/P1596-SSH-HOST-FINGERPRINT.txt" || cp "$W/P1596-SSH-HOST-FINGERPRINT.txt" "$W/host-evidence/"
           fi

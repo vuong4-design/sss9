@@ -24,6 +24,14 @@ for fragment in (
     "unset ALLOW",
     'export PREINSTALL="$PREINSTALL openssh-server openssh-client openssh-sftp-server libssl3 libmd0"',
     "S9_DEBUG_SSH_PUBKEY",
+    "ssh_auth:",
+    "default: alpine",
+    'SSH_AUTH: ${{ inputs.ssh_auth }}',
+    "ssh_auth=key requires secret S9_DEBUG_SSH_PUBKEY",
+    "P1596_ALPINE_SSH_DEBUG=1 python3 devices/starlte/tools/p1596-ssh-alpine-debug.py stage",
+    "python3 devices/starlte/tools/p1596-ssh-alpine-debug.py audit",
+    "test-p1596-ssh-alpine-debug.py",
+    "ssh_auth=%s scope=build_only_not_runtime",
     "ssh-keygen -lf ssh/authorized_keys",
     "ssh-keygen -q -t ed25519 -N ''",
     "chmod 600 ssh/authorized_keys ssh/ssh_host_ed25519_key",
@@ -40,9 +48,10 @@ try:
     doc=yaml.safe_load(workflow)
     inputs=doc.get("on",doc.get(True))["workflow_dispatch"]["inputs"]
     require(inputs["crash_diagnostics"]["default"] is False and inputs["ssh_debug"]["default"] is False,"YAML switch defaults")
+    require(inputs["ssh_auth"]["default"] == "alpine" and inputs["ssh_auth"]["options"] == ["alpine","key"],"SSH auth choice/default")
     steps=doc["jobs"]["installer"]["steps"]
     build=next(x for x in steps if x.get("name","").startswith("The small root"))
-    for key in ("CRASH_DIAGNOSTICS","SSH_DEBUG","DEBUG_SSH_PUBKEY"):
+    for key in ("CRASH_DIAGNOSTICS","SSH_DEBUG","SSH_AUTH","DEBUG_SSH_PUBKEY"):
         require(key in build["env"],"build missing "+key)
     if shutil.which("bash"):
         selected=[x for x in steps if x.get("name","").startswith(("Refuse truncated S9", "The small root"))]
