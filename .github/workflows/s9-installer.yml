@@ -2064,6 +2064,11 @@ jobs:
                   cp "$W/k/devices/starlte/tools/p1596-gpu-off-attribution.mjs" "$W/k/devices/starlte/tools/test-p1596-gpu-off-attribution.mjs" "$W/host-evidence/"
                   cp "$W/k/devices/starlte/docs/p1596-gpu-off-attribution.md" "$W/host-evidence/"
                 fi
+                if [ -f "$W/k/devices/starlte/tools/p1596-pride-crash-lease.mjs" ]; then
+                  node "$W/k/devices/starlte/tools/test-p1596-pride-crash-lease.mjs"
+                  cp "$W/k/devices/starlte/tools/p1596-pride-crash-lease.mjs" "$W/k/devices/starlte/tools/test-p1596-pride-crash-lease.mjs" "$W/host-evidence/"
+                  cp "$W/k/devices/starlte/docs/p1596-pride-crash-lease.md" "$W/host-evidence/"
+                fi
               fi
             fi
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
