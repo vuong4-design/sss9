@@ -1,26 +1,83 @@
-# P1596 v3 PridePoster crash / GL / GPU and stopped-A charger lease
+# P1596 PridePoster crash report attribution (offline)
+
+## Optional Pride bridge resource witness
+
+The instrumented userland emits these rows only in `PridePosterExtension`
+under the existing opt-in `c68=1` P1596-DIAG profile. Keep the exact locked
+boot-argument string; no extra token is required. Outside that profile it
+is off. The new rows are best-effort console only, with no file or NSLog
+fallback under contention, and make no policy change. No forced crash or additional host
+polls are needed; keep the original serial capture and any naturally created
+same-boot reports. This change does not start or install a device image.
+
+JSON adds `A/B.pride.resourceTrace`; Markdown summarizes coverage. The wire
+format is fixed numeric metadata with process-local IDs, not addresses or
+kernel tickets. `up_us` is `CLOCK_UPTIME_RAW` microseconds. Do not join it to
+wall time or 26 MHz trace ticks without an independently verified mapping.
+The host requires adjacent evidence for the serial boot nonce and a unique
+witnessed PID lifecycle before using explicit command/texture pairs. Missing
+spawn, duplicated or discontinuous per-thread sequence, main record loss, and
+budget rows are not proof of absence. No seen budget row does not prove the
+tail was captured.
+
+Per-process buckets cap command, texture, bind, dictionary, progress,
+release and refusal rows (44 observations plus at most 7 loss markers).
+`texture_bind.kind=1/2/3` is compute/vertex/fragment backend bind result;
+4/5 are frontend color/depth/stencil attachment and resolve-owner capture
+(not GPU submission). `owners_release.why=1` is a local refusal. Native
+callbacks can be seen before `submit_return`. A logged dictionary return,
+texture bind or completion does not by itself prove Pride rendered an image
+or identify the operand inside MPS. With old captures the trace correctly
+reports `NOT_CAPTURED`.
+
+
 
 This is an OFFLINE, READ-ONLY analysis of an already captured A/B run.
 It does NOT modify Metal/MPSImage, kernel/GPU grace, USB polling, MIF, PSCI,
 charger policy, the thermal guard or the existing Host v2 collector. It
 does not open COM/SSH, issue sysctl commands, flash or build.
 
-## Run from D:\sss9
+## Run from D:\sss9 (PowerShell)
 
-    node .\_diag_hostv2\tools\p1596-pride-crash-lease.mjs .\logs\v3-hostv2-A .\logs\v3-hostv2-B .\logs\v3-hostv2-pride-crash-lease.json
+    Set-Location D:\sss9
+    node .\_diag_hostv2\tools\p1596-pride-crash-lease.mjs .\logs\v4-hostv2-A .\logs\v4-hostv2-B .\logs\v4-hostv2-pride-verified.json
 
-This creates a JSON result and an adjacent Markdown report. It is normal
-for the command to exit 0 while the report records paired=false: the
-A capture STOPPED_THERMAL and must never pass a matched-run acceptance gate.
+For a later independently collected pair, substitute its two capture folders
+and use a fresh output name. The command writes JSON and adjacent Markdown;
+it does not write to either input folder. Copy only the relevant original
+crash reports from each boot into that capture's `crash\` folder. The tool
+also recognizes `crash-reports\`, hidden and nested reports. An optional
+fourth directory is considered for both arms, but a candidate is never
+matched merely because it was placed under one arm.
+
+Keep each pair's unmodified `serial.log`, `charger-protect.json` and
+`P1590-JOB-AUDIT.txt` with its reports; preserve report filenames and bytes.
+When requesting a review, include those inputs, the report(s), and the result
+JSON/Markdown if convenient. Do not share passwords, private SSH keys or
+unrelated crash reports. A missing report or partial serial is a valid result;
+do not reboot just to collect another record.
+
+Examples of output: `MATCHED_FAULT_CONTEXT` on v4-A, `NO_IPS_OR_CRASH_FILES`
+for Pride on v4-B, and `CANDIDATE_REPORTS_ONLY` if reports are present but
+their provenance cannot be established. The tool matches the exact executable,
+one captured PID/spawn/SIGSEGV, source OS build, per-process shared-cache
+metadata and the serial-backed boot nonce. Fault-context PASS additionally
+requires a numeric PC mapped to the crashed first frame, its image UUID,
+and numeric FAR. Same-size files, PID reuse, copy time or report filename are
+not a match. When witnessed at 26 MHz, `.ips` process-exit ticks are shown
+separately from serial clock extrapolation; they are not an exact fault tick.
+An optional extra directory does not override any of these checks. A CLI
+exit code of zero means offline processing succeeded, not matched-boot PASS
+or proof of root cause. A/B eligibility does not establish matched workloads.
 
 Regression test:
 
     cd D:\sss9\_diag_hostv2
     node .\tools\test-p1596-pride-crash-lease.mjs
 
-The test uses synthetic fixtures, tests that a mismatch of command-buffer
-pointers cannot match a Pride crash, tests optional crash-report parsing,
-and verifies real v3 evidence when the files exist.
+It covers realistic structured reports, hidden/nested discovery, duplicate
+copies, old same-PID reports, wrong executable/PID/OS/cache/uptime, malformed
+or unmapped PC, conflicting report registers, and real v3/v4 when available.
 
 ## v3 facts, evidence quality
 
@@ -64,28 +121,18 @@ a nominal one-second equivalent and a separate incomplete
 consecutive-sample integration, but both are approximate and
 **cpuTimeActualSec=null**. No precise 17.79 CPU-second claim.
 
-## How to close the Metal/MPS crash attribution gap
+## v4 fault evidence and next step
 
-No matching PridePosterExtension .ips or .crash crash report was found
-in the supplied log directories. The on-device crash PC, FAR,
-crashed-thread stack and image UUIDs are REQUIRED to locate the fault.
-The native implementation is in
-_diag_kernel/userland/src/metalvk/NativeBridgeMetalFrontend.mm,
-NBCommandBuffer -userDictionary around lines 1890-1937; the returned
-NSMutableDictionary and class-name logs alone are not a crash fix.
-
-When you independently obtain matching *same-boot* crash reports from
-the device CrashReporter using a supported read-only file transfer,
-copy them to:
-
-    D:\sss9\logs\v3-hostv2-B\crash-reports\PridePosterExtension-*.ips
-
-Then rerun the command above. Optionally pass a fourth argument
-pointing to a directory already containing copied .ips/.crash files.
-The parser will hash each file and try to extract EXC type, crashed
-thread, PC, FAR, first frame and image UUID, but does NOT claim root
-cause until the stack is symbolicated and compared to the actual
-installed binary. Do not assume crash logs from a different boot match.
+- v4-A's report `PridePosterExtension-2026-12-19-000408.ips` matches PID 151.
+  Its boot-relative process-exit tick at 26 MHz is 355.105974 s; the wall clock
+  stepped earlier in this boot. It records FAR 0x18 and MPSCore + 0x41b9c
+  (`MPSAutoCache`), image UUID `93900a3d-5f3f-34ba-8478-8b721c2b8ae3`.
+- v4-A's hidden report for PID 385 stays an unmatched historical candidate.
+  v4-B shows serial Pride SIGSEGVs without a matching Pride report.
+- A matched crash site does not identify the bad object or prove that
+  `NBCommandBuffer -userDictionary` caused it. Continue compatibility
+  investigation only with the matching iOS 20F66 cache/images. Do not
+  disable protections or adjust GPU/USB/MIF policy using a crash report.
 
 ## Charger safety gate before any future run
 

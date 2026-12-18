@@ -125,12 +125,14 @@ jobs:
           if [ "$SSH_DEBUG" = true ] && [ "$SSH_AUTH" = alpine ]; then echo '::warning::root/alpine is publicly known; do not expose debug SSH to shared networks or Internet'; fi
           # P1596-DIAG: fail fast on a different boot profile or installer
           # branch. No safety changes and no new boot-time experiment flags.
-          if [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-installer ] && [ "$KERNEL_REF" != s9/p1596-diag ]; then
-            echo '::error::P1596-DIAG installer branch requires kernel_ref=s9/p1596-diag (never default main)'; exit 1
-          fi
-          if [ "$KERNEL_REF" = s9/p1596-diag ]; then
+          case "$GITHUB_REF_NAME:$KERNEL_REF" in
+            fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag) ;;
+            fix/s9-p1596-diag-installer:*|fix/s9-p1596-pride-resource-installer:*|*:s9/p1596-diag|*:s9/p1596-pride-resource-diag)
+              echo '::error::P1596-DIAG requires the exact matching source and installer refs'; exit 1 ;;
+          esac
+          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ]; then
             expected='hi=2 panel=1 p122=1 p12_gpu_boot_auto=1 mali_gov=1 mali_gov_frame=450 mali_probe=1 p3power=1 max77705_fg_s=10 p1273=1 p1274=1 p1275=1 p12751=1 p12752=1 p12753=1 p12754=1 p127545_qch=1 p127545_disp=1 p127545_ect=1 p1277=1 p1278=2 p1279=1 c68=1'
-            [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-installer ] || { echo '::error::P1596-DIAG: select workflow branch fix/s9-p1596-diag-installer'; exit 1; }
+            # The exact source/installer pair was verified above.
             [ "$BOOT_ARGS" = "$expected" ] || { echo '::error::P1596-DIAG: boot_args must match the locked 280-byte P1596 profile (p1278=2, p1279=1, c68=1)'; exit 1; }
             [ "$PARTITION" = SYSTEM ] && [ "$TIME_LIMIT" = 0 ] && [ "$USERDATA_BLOCKS" = starlte=13917184 ] || { echo '::error::P1596-DIAG: require SYSTEM, time_limit=0, starlte=13917184'; exit 1; }
             [ "$METAL_ENABLED" = true ] && [ "$FPS_ENABLED" = false ] && [ "$TWEAKS_ENABLED" = true ] || { echo '::error::P1596-DIAG: require metal=true, fps=false, tweaks=true'; exit 1; }
@@ -196,9 +198,11 @@ jobs:
           git -C "$W/k" checkout -q "$KERNEL_REF"
           # Keep the exact pinned P1596 policy contract while allowing only
           # the paired P1596-DIAG source branch through legacy branch guards.
-          if [ "$KERNEL_REF" = s9/p1596-diag ]; then
-            [ "$GITHUB_REF_NAME" = fix/s9-p1596-diag-installer ] ||
-              { echo '::error::P1596-DIAG requires matching installer branch'; exit 1; }
+          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ]; then
+            case "$GITHUB_REF_NAME:$KERNEL_REF" in
+              fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag) ;;
+              *) echo '::error::P1596-DIAG requires the exact matching source and installer refs'; exit 1 ;;
+            esac
             test -s "$W/k/drivers/power/exynos/hakios.p1596_diag_impl.h" &&
             test -s "$W/k/tools/tests/test-p1596-diag-contract.mjs" ||
               { echo '::error::P1596-DIAG kernel lacks immutable diagnostics'; exit 1; }
@@ -1533,6 +1537,45 @@ jobs:
           path: /mnt/w/theos
           key: theos-iOSToolchain-x86_64-iPhoneOS16.5-v1
 
+      - name: Verify and stage Pride trace tools
+        if: github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag'
+        run: |
+          set -euo pipefail
+          src="$W/k/devices/starlte"
+          out="$W/pride-trace-tools"
+          mkdir -p "$out"
+          files=(
+            p1596-pride-crash-lease.mjs p1596-pride-report-match.mjs p1596-pride-resource-trace.mjs
+            test-p1596-pride-crash-lease.mjs p1596-gpu-off-attribution.mjs p1596-poster-usb-forensics.mjs
+            p1596-diag-parse.mjs p1596-diag-serial.mjs p1596-hostv2-coverage.mjs p1590-profile.mjs
+            s9-rev1596-auto.ps1 s9-rev1595-auto.ps1 s9-rev1594-auto.ps1 s9-rev1593-auto.ps1
+            s9-rev1592-auto.ps1 s9-rev1591-auto.ps1 s9-rev1590-auto.ps1
+          )
+          for file in "${files[@]}"; do
+            test -s "$src/tools/$file"
+            cp -- "$src/tools/$file" "$out/"
+          done
+          cp -- "$src/docs/p1596-pride-crash-lease.md" "$out/"
+          cp -- "$src/tools/p1596-kernel.sha" "$out/"
+          kernel=$(git -C "$W/k" rev-parse HEAD)
+          installer=$(git -C "$src" rev-parse HEAD)
+          packaging=$(git -C "$W/pkg" rev-parse HEAD)
+          pinned=$(tr -d '\r\n' < "$out/p1596-kernel.sha")
+          [ "$kernel" = "$pinned" ] && [ "$installer" = "$GITHUB_SHA" ]
+          printf '{"schema":"p1596-pride-trace-tools-v1","kernel":"%s","installer":"%s","packaging":"%s","profile":"c68=1"}\n' \
+            "$kernel" "$installer" "$packaging" > "$out/TRACE-SOURCES.json"
+          node "$out/test-p1596-pride-crash-lease.mjs"
+          (cd "$out"; sha256sum -- *.mjs *.ps1 *.md *.sha *.json > SHA256SUMS)
+
+      - name: Upload Pride trace tools (no device logs or binaries)
+        if: github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: s9-p1596-pride-trace-tools
+          path: /mnt/w/pride-trace-tools
+          if-no-files-found: error
+          retention-days: 14
+
       - name: theos (toolchain and iPhoneOS16.5.sdk)
         if: steps.theos-cache.outputs.cache-hit != 'true'
         run: |
@@ -2213,6 +2256,11 @@ jobs:
                 if [ -f "$W/k/devices/starlte/tools/p1596-pride-crash-lease.mjs" ]; then
                   node "$W/k/devices/starlte/tools/test-p1596-pride-crash-lease.mjs"
                   cp "$W/k/devices/starlte/tools/p1596-pride-crash-lease.mjs" "$W/k/devices/starlte/tools/test-p1596-pride-crash-lease.mjs" "$W/host-evidence/"
+                  for dep in p1596-pride-report-match.mjs p1596-pride-resource-trace.mjs; do
+                    if [ -f "$W/k/devices/starlte/tools/$dep" ]; then
+                      cp "$W/k/devices/starlte/tools/$dep" "$W/host-evidence/"
+                    fi
+                  done
                   cp "$W/k/devices/starlte/docs/p1596-pride-crash-lease.md" "$W/host-evidence/"
                 fi
               fi
