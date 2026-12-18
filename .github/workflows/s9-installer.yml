@@ -1548,6 +1548,14 @@ jobs:
           mv "$W/sdks/iPhoneOS16.5.sdk" "$THEOS/sdks/" && rm -rf "$W/sdks"
           test -d "$THEOS/sdks/iPhoneOS16.5.sdk/usr/include"
 
+      # Check the actual launcher against the target headers before expensive builds.
+      # A native Linux cc fixture cannot detect Darwin feature-test macro mistakes.
+      - name: Compile SSH launcher against the iPhoneOS 16.5 SDK
+        if: ${{ inputs.ssh_debug }}
+        run: |
+          clang --target=arm64-apple-ios16.5 -isysroot "$THEOS/sdks/iPhoneOS16.5.sdk" \
+            -Wall -Wextra -Werror -fsyntax-only "$W/k/devices/starlte/tools/p1596-ssh-ready.c"
+
       - name: Cache xnu-deps' sources
         uses: actions/cache@v4
         with:

@@ -4,7 +4,13 @@
  * databases are created afterwards. Do not launch an old or half-ready
  * prefix, block boot, or retry indefinitely. Auth arguments are unchanged.
  */
+/* iPhoneOS 16.5 hides O_NOFOLLOW in strict POSIX mode. Use the SDK's
+ * Darwin namespace on Apple; retain POSIX.1-2008 for the Linux fixture. */
+#if defined(__APPLE__) && defined(__MACH__)
+#define _DARWIN_C_SOURCE 1
+#else
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
