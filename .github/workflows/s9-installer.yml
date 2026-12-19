@@ -1567,6 +1567,7 @@ jobs:
               cp -- "$src/tools/$file" "$out/"
             done
             cp -- "$src/docs/p1596-joint-diagnostics-handoff.md" "$out/"
+            cp -- "$src/docs/p1596-pride-format-trace.md" "$out/"
             node "$out/test-p1596-joint-evidence.mjs"
             c++ -std=c++17 -O2 -UNDEBUG -Wall -Wextra -Werror -pthread \
               "$W/k/tools/tests/test_s9_p1596_parallel_render.cpp" -o "$W/test_s9_p1596_parallel_render"
@@ -1770,6 +1771,10 @@ jobs:
           if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
             grep -aFq nmb_render_begin_parallel_child "$V/libmetal2vulkan.dylib" ||
               { echo '::error::linked metal2vulkan missing P1596 parallel child state boundary'; exit 1; }
+            for trace_symbol in nmb_p1596_compute_dispatch_trace nmb_p1596_compute_indirect_trace; do
+              grep -aFq "$trace_symbol" "$V/libmetal2vulkan.dylib" ||
+                { echo "::error::linked metal2vulkan missing Pride trace boundary $trace_symbol"; exit 1; }
+            done
           fi
           if [ "${{ contains(inputs.boot_args, 'c68=1') }}" = true ]; then
             [ "$(cat "$V/p1573-alignment-proof" 2>/dev/null)" = "16 $(sha256sum "$V/libmetal2vulkan.dylib" | cut -d' ' -f1)" ] || {
@@ -2300,7 +2305,8 @@ jobs:
             fi
             if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
               cp -- "$W/pride-trace-tools/"p1596-joint-evidence.mjs "$W/pride-trace-tools/"test-p1596-joint-evidence.mjs \
-                "$W/pride-trace-tools/"p1596-joint-diagnostics-handoff.md "$W/pride-trace-tools/"TRACE-SOURCES.json "$W/host-evidence/"
+                "$W/pride-trace-tools/"p1596-joint-diagnostics-handoff.md "$W/pride-trace-tools/"p1596-pride-format-trace.md \
+                "$W/pride-trace-tools/"TRACE-SOURCES.json "$W/host-evidence/"
             fi
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
             cp "$W/k/devices/starlte/tools/test-p1596-crash-debug-config.py" "$W/k/devices/starlte/tools/p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/tools/test-p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/docs/p1596-crash-ssh-debug.md" "$W/host-evidence/"
