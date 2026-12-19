@@ -126,17 +126,21 @@ jobs:
           # P1596-DIAG: fail fast on a different boot profile or installer
           # branch. No safety changes and no new boot-time experiment flags.
           case "$GITHUB_REF_NAME:$KERNEL_REF" in
-            fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow) ;;
-            fix/s9-p1596-diag-installer:*|fix/s9-p1596-pride-resource-installer:*|fix/s9-p1596-pride-mif-shadow-installer:*|*:s9/p1596-diag|*:s9/p1596-pride-resource-diag|*:s9/p1596-pride-mif-shadow)
+            fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:s9/p1596-pride-typed-storage) ;;
+            fix/s9-p1596-diag-installer:*|fix/s9-p1596-pride-resource-installer:*|fix/s9-p1596-pride-mif-shadow-installer:*|*:s9/p1596-diag|*:s9/p1596-pride-resource-diag|*:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:*|*:s9/p1596-pride-typed-storage)
               echo '::error::P1596-DIAG requires the exact matching source and installer refs'; exit 1 ;;
           esac
-          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ]; then
+          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ] || [ "$KERNEL_REF" = 's9/p1596-pride-typed-storage' ]; then
             expected='hi=2 panel=1 p122=1 p12_gpu_boot_auto=1 mali_gov=1 mali_gov_frame=450 mali_probe=1 p3power=1 max77705_fg_s=10 p1273=1 p1274=1 p1275=1 p12751=1 p12752=1 p12753=1 p12754=1 p127545_qch=1 p127545_disp=1 p127545_ect=1 p1277=1 p1278=2 p1279=1 c68=1'
             # The exact source/installer pair was verified above.
             [ "$BOOT_ARGS" = "$expected" ] || { echo '::error::P1596-DIAG: boot_args must match the locked 280-byte P1596 profile (p1278=2, p1279=1, c68=1)'; exit 1; }
             [ "$PARTITION" = SYSTEM ] && [ "$TIME_LIMIT" = 0 ] && [ "$USERDATA_BLOCKS" = starlte=13917184 ] || { echo '::error::P1596-DIAG: require SYSTEM, time_limit=0, starlte=13917184'; exit 1; }
             [ "$METAL_ENABLED" = true ] && [ "$FPS_ENABLED" = false ] && [ "$TWEAKS_ENABLED" = true ] || { echo '::error::P1596-DIAG: require metal=true, fps=false, tweaks=true'; exit 1; }
             echo 'P1596-DIAG exact boot profile accepted; final -a budget is checked below'
+          fi
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+            [ "$CRASH_DIAGNOSTICS:$SSH_DEBUG:$SSH_AUTH" = true:true:alpine ] ||
+              { echo '::error::P1596 typed-storage comparison requires the same crash and SSH profile as the trace-only build'; exit 1; }
           fi
           # P12.2 includes the P9 panel driver. Request its initialization
           # explicitly; panel=1 is NOT panel_sleep=1 or p9_panel_mode=1.
@@ -196,11 +200,15 @@ jobs:
           # the fork carries the IRQ work (irq-fallback); upstream is Scion-Project/scion-kernel
           git clone -q --filter=blob:none "https://github.com/${GITHUB_REPOSITORY_OWNER:-vuong4-design}/s-kernel.git" "$W/k"
           git -C "$W/k" checkout -q "$KERNEL_REF"
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+            [ "$PACKAGING_REF" = '54ae71c61be964582d2b97b5f3e5cee9fee481a9' ] ||
+              { echo '::error::P1596 typed-storage comparison requires the original packaging commit'; exit 1; }
+          fi
           # Keep the exact pinned P1596 policy contract while allowing only
           # the paired P1596-DIAG source branch through legacy branch guards.
-          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ]; then
+          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ] || [ "$KERNEL_REF" = 's9/p1596-pride-typed-storage' ]; then
             case "$GITHUB_REF_NAME:$KERNEL_REF" in
-              fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow) ;;
+              fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:s9/p1596-pride-typed-storage) ;;
               *) echo '::error::P1596-DIAG requires the exact matching source and installer refs'; exit 1 ;;
             esac
             test -s "$W/k/drivers/power/exynos/hakios.p1596_diag_impl.h" &&
@@ -1420,6 +1428,8 @@ jobs:
             if [ "${p1279_seen:-0}" = 1 ]; then lock="$W/k/devices/starlte/tools/p1596-kernel.sha"; fi
             if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
               lock="$W/k/devices/starlte/tools/p1596-pride-mif-shadow-kernel.sha"
+            elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+              lock="$W/k/devices/starlte/tools/p1596-pride-typed-storage-kernel.sha"
             fi
             test -s "$lock" || { echo '::error::P127545 missing published kernel source lock'; exit 1; }
             want=$(tr -d '\r\n' < "$lock")
@@ -1541,7 +1551,7 @@ jobs:
           key: theos-iOSToolchain-x86_64-iPhoneOS16.5-v1
 
       - name: Verify and stage Pride trace tools
-        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow')
+        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow') || (github.ref_name == 'fix/s9-p1596-pride-typed-storage-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage')
         run: |
           set -euo pipefail
           src="$W/k/devices/starlte"
@@ -1560,8 +1570,13 @@ jobs:
           done
           cp -- "$src/docs/p1596-pride-crash-lease.md" "$out/"
           lock="$src/tools/p1596-kernel.sha"
-          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
             lock="$src/tools/p1596-pride-mif-shadow-kernel.sha"
+            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+              lock="$src/tools/p1596-pride-typed-storage-kernel.sha"
+              test -s "$W/k/tools/metal/m2v/0022-p1596-pride-typed-storage.patch"
+              cp -- "$W/k/docs/s9-p1596-pride-typed-storage.md" "$out/"
+            fi
             for file in p1596-joint-evidence.mjs test-p1596-joint-evidence.mjs; do
               test -s "$src/tools/$file"
               cp -- "$src/tools/$file" "$out/"
@@ -1589,7 +1604,7 @@ jobs:
           (cd "$out"; sha256sum -- *.mjs *.ps1 *.md *.sha *.json > SHA256SUMS)
 
       - name: Upload Pride trace tools (no device logs or binaries)
-        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow')
+        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow') || (github.ref_name == 'fix/s9-p1596-pride-typed-storage-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage')
         uses: actions/upload-artifact@v4
         with:
           name: s9-p1596-pride-trace-tools
@@ -2303,10 +2318,13 @@ jobs:
                 fi
               fi
             fi
-            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
+            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
               cp -- "$W/pride-trace-tools/"p1596-joint-evidence.mjs "$W/pride-trace-tools/"test-p1596-joint-evidence.mjs \
                 "$W/pride-trace-tools/"p1596-joint-diagnostics-handoff.md "$W/pride-trace-tools/"p1596-pride-format-trace.md \
                 "$W/pride-trace-tools/"TRACE-SOURCES.json "$W/host-evidence/"
+              if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+                cp -- "$W/pride-trace-tools/s9-p1596-pride-typed-storage.md" "$W/host-evidence/"
+              fi
             fi
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
             cp "$W/k/devices/starlte/tools/test-p1596-crash-debug-config.py" "$W/k/devices/starlte/tools/p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/tools/test-p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/docs/p1596-crash-ssh-debug.md" "$W/host-evidence/"

@@ -6,6 +6,20 @@ arguments. No new arguments, probes, lookups on the device, capability changes,
 shader dumps, retry, GPU/USB/MIF/PSCI/charger changes, or permission changes.
 The hardware's reported capabilities and the original dispatch result remain as-is.
 
+## Follow-on: typed-storage candidate
+
+The typed-storage installer preserves this witness and its limits, but the
+underlying change is no longer diagnostic-only. Read
+`s9-p1596-pride-typed-storage.md` in this artifact. It explains the limited
+slot-0 R16/R8 write route and the preflight scope. Observe failing **or**
+successful Pride work. A missing refusal by itself is not success: check
+submit, completion, and pixels separately. For v1 rows from this candidate,
+`branch=5` denotes refusal of the matching real storage descriptor/view
+rather than a lowering rejection. ABI fields absent from this later event
+remain `-1`. For this source lock, the expected runtime on boot is
+`metal2vulkan-720ef1ce9ae2-c22927fe6fb4edb4`. Keep that identity, the source
+manifest, and the matching serial log together.
+
 ## Capture
 
 1. Check the Actions source lock and the runtime identifier printed on boot.
@@ -13,7 +27,7 @@ The hardware's reported capabilities and the original dispatch result remain as-
    **format-userdata** variant erases USERDATA.
 2. Keep a fresh PuTTY serial log from boot. Use the existing Host v2 collector and
    safety stops without modification. One normally monitored repetition that
-   includes Pride's ordinary workload and failure is enough for the first
+   includes Pride's ordinary workload and its outcome is enough for the first
    diagnostic; don't try to keep running after a guard stops the session.
 3. Return that boot's `serial.log` and the Host v2 summary/manifest/trace, plus a new
    matching `.ips` only if one actually appears. No dyld cache or Apple binaries.
