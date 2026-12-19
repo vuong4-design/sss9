@@ -2182,7 +2182,7 @@ jobs:
           python3 -B devices/starlte/tools/p1596-ssh-packaging.py audit "$W/k" "$SSH_DEBUG"
           ls -la userland/root.apfs userland/system.apfs
 
-      - name: S9 installer (only requested device kernels), USERDATA formatted
+      - name: S9 packaging (standalone BOOT or legacy installer, per profile)
         env:
           PARTITION: ${{ inputs.partition }}
           BOOT_ARGS: ${{ inputs.boot_args }}
@@ -2239,10 +2239,12 @@ jobs:
             src="$W/k/devices/starlte/tools"
             image="$W/out/scion-starlte-thermal-boot-only.img"
             [ "$PARTITION:$TIME_LIMIT:$USERDATA_BLOCKS" = SYSTEM:0:starlte=13917184 ]
-            python3 -B "$src/test-p1596-thermal-boot.py"
+            P1596_TEST_KERNEL="$W/k" python3 -B "$src/test-p1596-thermal-boot.py"
             bash "$src/p1596-thermal-boot.sh" "$W" "$image" "$S9_EXTRA" "$W/thermal-boot.log"
             python3 -B "$src/p1596-thermal-boot-audit.py" "$W/k" "$W/kernels/kernel-starlte" \
-              "$W/k/userland/root.apfs" "$image" "$W/THERMAL-BOOT-ONLY.json" "$GITHUB_SHA"
+              "$W/k/userland/root.apfs" "$image" "$W/THERMAL-BOOT-ONLY.json" "$GITHUB_SHA" \
+              --system-companion "$W/k/userland/system.apfs" \
+              --linked-metal "$W/k/xnu-deps/build/metal2vulkan/out/ios"
           else
             SCION_KERNEL="$W/k" "$W/pkg/universal/mkinstaller.sh" -K "$W/k" -s "$W/k/userland/system.apfs" \
               "${KARGS[@]}" \

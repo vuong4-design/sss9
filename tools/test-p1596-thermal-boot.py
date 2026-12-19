@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Small local fixtures. Never access a phone, USERDATA, or a real installer."""
+import hashlib
 import importlib.util
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import sys
 from types import SimpleNamespace
 import unittest
 
@@ -82,6 +84,75 @@ class TestThermalBoot(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 audit.job_labels(FakeVolume([good, bad]))
+
+    @unittest.skipUnless(os.environ.get("P1596_TEST_KERNEL"), "needs pinned APFS builder and reader")
+    def test_exact_split_layout_and_runtime_bytes_in_real_compressed_apfs(self):
+        kernel_src = Path(os.environ["P1596_TEST_KERNEL"]).resolve()
+        with tempfile.TemporaryDirectory(prefix="thermal-split-apfs-") as td:
+            p = Path(td)
+            red, sysroot, linked = (p / name for name in ("redwood", "sysroot", "linked"))
+            (red / "LaunchDaemons").mkdir(parents=True)
+            (red / "LaunchDaemons/com.hakios.jbseed.plist").write_bytes(
+                plistlib.dumps({"Label": "com.hakios.jbseed"}))
+            red_link = red / audit.ROOT_RUNTIME.lstrip("/")
+            red_link.parent.mkdir()
+            red_link.symlink_to(audit.SYSTEM_RUNTIME)
+            launch = sysroot / "System/Library/LaunchDaemons"
+            launch.parent.mkdir(parents=True)
+            launch.symlink_to("/redwood/LaunchDaemons")
+            paired = sysroot / audit.SYSTEM_RUNTIME.lstrip("/")
+            paired.parent.mkdir(parents=True)
+            linked.mkdir()
+            # The same kind of large (>4 MiB) entry that build.sh displaces
+            # into SYSTEM. Compression is enabled as it is in production.
+            blob = (struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6) +
+                    bytes(16) + audit.RUNTIME.encode() + b"\0" + b"F" * (5 << 20))
+            linked_dylib = linked / "libmetal2vulkan.dylib"
+            linked_dylib.write_bytes(blob)
+            paired.write_bytes(blob)
+            (linked / "built-from").write_text(audit.RUNTIME + "\n")
+            sha = hashlib.sha256(blob).hexdigest()
+            proof = linked / "p1573-alignment-proof"
+            proof.write_text("16 " + sha + "\n")
+            boot_apfs, companion_apfs = p / "root.apfs", p / "system.apfs"
+
+            def pack(out, name, root):
+                result = subprocess.run([sys.executable, str(kernel_src / "tools/apfs/mkapfs.py"),
+                                         "-z", "-o", str(out), name + "=" + str(root)],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            def verify():
+                return audit.audit_root(kernel_src, boot_apfs, companion_apfs, linked)
+
+            pack(boot_apfs, "redwood", red)
+            pack(companion_apfs, "System", sysroot)
+            self.assertEqual(verify(), (1, sha))
+            # Preserve the correct embedded runtime string, but mutate a byte.
+            # This must not pass, irrespective of the build-ID string.
+            paired.write_bytes(blob[:-1] + b"X")
+            pack(companion_apfs, "System", sysroot)
+            with self.assertRaisesRegex(ValueError, "differ from the linked runtime"):
+                verify()
+            paired.write_bytes(blob)
+            launch.unlink()
+            launch.symlink_to("/var/previous-launch-jobs")
+            pack(companion_apfs, "System", sysroot)
+            with self.assertRaisesRegex(ValueError, "unexpected symlink target"):
+                verify()
+            launch.unlink()
+            launch.symlink_to("/redwood/LaunchDaemons")
+            pack(companion_apfs, "System", sysroot)
+            red_link.unlink()
+            red_link.symlink_to("/var/untrusted/libmetal2vulkan.dylib")
+            pack(boot_apfs, "redwood", red)
+            with self.assertRaisesRegex(ValueError, "unexpected symlink target"):
+                verify()
+            red_link.unlink()
+            red_link.symlink_to(audit.SYSTEM_RUNTIME)
+            pack(boot_apfs, "redwood", red)
+            proof.write_text("16 " + "0" * 64)
+            with self.assertRaisesRegex(ValueError, "does not match its alignment proof"):
+                verify()
 
     @unittest.skipUnless(shutil.which("bash") and os.name == "posix", "requires POSIX bash")
     def test_runner_produces_only_boot_with_the_original_packer_boot_arguments(self):

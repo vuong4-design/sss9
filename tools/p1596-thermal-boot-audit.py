@@ -15,6 +15,8 @@ KERNEL_SHA = "112a2d2bd0f7dedd759113c4610f9530580ed973"
 PACKAGING_SHA = "54ae71c61be964582d2b97b5f3e5cee9fee481a9"
 BASE_INSTALLER = "90106cd7aaa2b63ee2fb1f65f0e5b53bf803dcaa"
 RUNTIME = "metal2vulkan-720ef1ce9ae2-c22927fe6fb4edb4"
+ROOT_RUNTIME = "/lib/libmetal2vulkan.dylib"
+SYSTEM_RUNTIME = "/usr/local/redwood" + ROOT_RUNTIME
 # #26 telemetry: payload command line after the two loader fields, NOT the
 # loader-added debug, rd, ufs_shared_pa or hakios_kver prefix.
 LOCKED_ARGS = (
@@ -104,7 +106,38 @@ def job_labels(volume):
     return len(labels)
 
 
-def audit_root(src, root):
+def require_link(volume, name, expected):
+    link = volume.lookup(name)
+    require(link is not None and link[1] == 10, "missing symlink: " + name)
+    inode = volume.inode(link[0])
+    require(stat.S_ISLNK(inode.mode) and inode.symlink_target_bytes() == expected.encode(),
+            "unexpected symlink target: " + name)
+
+
+def prove_runtime(system, linked_dir):
+    # Check the actual CI-built dylib, not just a string in its build log.
+    # Also tie the exact binary to the pre-existing linked alignment proof.
+    linked = linked_dir / "libmetal2vulkan.dylib"
+    require((linked_dir / "built-from").read_text(encoding="ascii").strip() == RUNTIME,
+            "linked Metal source build ID differs from #26")
+    data = linked.read_bytes()
+    require(len(data) >= 32 and struct.unpack_from("<IIII", data)[:2] == (0xFEEDFACF, 0x0100000C)
+            and struct.unpack_from("<I", data, 12)[0] == 6, "linked Metal is not an arm64 Mach-O dylib")
+    require(RUNTIME.encode() + b"\0" in data, "linked Metal runtime ID missing from the dylib")
+    sha = hashlib.sha256(data).hexdigest()
+    require((linked_dir / "p1573-alignment-proof").read_text(encoding="ascii").split() == ["16", sha],
+            "linked Metal dylib does not match its alignment proof")
+    require_link(system, "/System/Library/LaunchDaemons", "/redwood/LaunchDaemons")
+    entry = system.lookup(SYSTEM_RUNTIME)
+    require(entry is not None and entry[1] == 8, "missing regular Metal runtime in companion SYSTEM")
+    inode = system.inode(entry[0])
+    require(stat.S_ISREG(inode.mode), "companion SYSTEM Metal runtime is not a regular file")
+    require(hashlib.sha256(inode.contents()).hexdigest() == sha,
+            "companion SYSTEM Metal bytes differ from the linked runtime")
+    return sha
+
+
+def audit_root(src, root, system, linked_dir):
     sys.path.insert(0, str(src / "tools/apfs"))
     from apfs import Container, pick_volume
     apfs = Container(str(root))
@@ -114,14 +147,18 @@ def audit_root(src, root):
         for path in ("/bin/p1596-ssh-ready", "/var/root/.ssh/authorized_keys",
                      "/var/root/.ssh/ssh_host_ed25519_key"):
             require(vol.lookup(path) is None, "diagnostic SSH file unexpectedly packaged: " + path)
-        runtime = vol.lookup("/lib/libmetal2vulkan.dylib")
-        require(runtime is not None, "Redwood Metal runtime missing")
-        inode = vol.inode(runtime[0])
-        require(stat.S_ISREG(inode.mode) and RUNTIME.encode() in inode.contents(),
-                "unexpected Metal runtime in BOOT Redwood")
-        return count
+        # The pinned build moves files larger than 4 MiB out of root.apfs.
+        # BOOT should contain the exact link, not an embedded runtime.
+        require_link(vol, ROOT_RUNTIME, SYSTEM_RUNTIME)
     finally:
         apfs.close()
+    # The companion APFS is built for audit only; it is not an artifact or
+    # a check of the user's installed SYSTEM. Keep the verified #26 SYSTEM.
+    companion = Container(str(system))
+    try:
+        return count, prove_runtime(pick_volume(companion, "System"), linked_dir)
+    finally:
+        companion.close()
 
 
 def main():
@@ -132,10 +169,12 @@ def main():
     parser.add_argument("boot", type=Path)
     parser.add_argument("receipt", type=Path)
     parser.add_argument("installer_sha")
+    parser.add_argument("--system-companion", required=True, type=Path)
+    parser.add_argument("--linked-metal", required=True, type=Path)
     args = parser.parse_args()
     try:
         require(re.fullmatch("[0-9a-f]{40}", args.installer_sha), "installer SHA malformed")
-        jobs = audit_root(args.kernel_src, args.root)
+        jobs, runtime_sha = audit_root(args.kernel_src, args.root, args.system_companion, args.linked_metal)
         audit_boot(args.boot, args.kernel, args.root)
         receipt = dict(version=1, profile="P1596_THERMAL_BOOT_ONLY", device="starlte",
                        reference_ci=50508572341, reference_installer=BASE_INSTALLER,
@@ -145,11 +184,15 @@ def main():
                        existing_system_required=True, userdata_format_payload=False,
                        crash_diagnostics=False, bundled_ssh=False,
                        root_jobs_checked=jobs, boot_args=LOCKED_ARGS,
-                       scope="verified_host_boot_payload_and_image_jobs_not_device_runtime",
+                       runtime_boot_symlink=SYSTEM_RUNTIME,
+                       companion_system_runtime_sha256=runtime_sha,
+                       companion_system_packaged=False,
+                       scope="verified_host_boot_jobs_and_runtime_link_on_ci_companion_not_installed_device_system",
                        boot_sha256=digest(args.boot), root_sha256=digest(args.root),
                        kernel_sha256=digest(args.kernel))
         args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf8")
-        print(f"PASS P1596 BOOT-only payload: kernel, root, {jobs} Redwood jobs, runtime, locked boot args")
+        print(f"PASS P1596 BOOT-only payload: kernel, root, {jobs} Redwood jobs, locked boot args")
+        print(f"PASS P1596 Metal BOOT symlink and CI companion SYSTEM bytes: {RUNTIME} sha256={runtime_sha}; SYSTEM is not packaged")
     except (ValueError, OSError, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"thermal BOOT audit: {exc}\n")
 

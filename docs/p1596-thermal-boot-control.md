@@ -19,7 +19,14 @@ to its existing USERDATA normally; keeping it is not a read-only mount.
 
 The `/System/Library/LaunchDaemons` symlink of the installed #26 SYSTEM targets
 `/redwood/LaunchDaemons`, supplied by the BOOT ramdisk. This changes which
-system jobs are published without rebuilding SYSTEM on the phone. It does not
+system jobs are published without rebuilding SYSTEM on the phone. Conversely,
+the pinned builder puts the large Metal runtime in SYSTEM at
+`/usr/local/redwood/lib/libmetal2vulkan.dylib`; BOOT carries only its
+`/lib/libmetal2vulkan.dylib` symlink. CI audits that exact symlink and the
+runtime ID, Mach-O type and SHA-256 of the linked and packaged bytes in the
+companion SYSTEM built during CI. That SYSTEM is not delivered, and this
+check does not inspect your installed SYSTEM: keep the known #26 SYSTEM.
+This profile does not
 uninstall prior Sileo/Procursus packages, erase account files, rotate saved
 keys, reset launchd overrides, or disable third-party sshd jobs from USERDATA.
 If a separate sshd is already installed, verify it is not active; built-in SSH
