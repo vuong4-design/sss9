@@ -126,11 +126,11 @@ jobs:
           # P1596-DIAG: fail fast on a different boot profile or installer
           # branch. No safety changes and no new boot-time experiment flags.
           case "$GITHUB_REF_NAME:$KERNEL_REF" in
-            fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag) ;;
-            fix/s9-p1596-diag-installer:*|fix/s9-p1596-pride-resource-installer:*|*:s9/p1596-diag|*:s9/p1596-pride-resource-diag)
+            fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow) ;;
+            fix/s9-p1596-diag-installer:*|fix/s9-p1596-pride-resource-installer:*|fix/s9-p1596-pride-mif-shadow-installer:*|*:s9/p1596-diag|*:s9/p1596-pride-resource-diag|*:s9/p1596-pride-mif-shadow)
               echo '::error::P1596-DIAG requires the exact matching source and installer refs'; exit 1 ;;
           esac
-          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ]; then
+          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ]; then
             expected='hi=2 panel=1 p122=1 p12_gpu_boot_auto=1 mali_gov=1 mali_gov_frame=450 mali_probe=1 p3power=1 max77705_fg_s=10 p1273=1 p1274=1 p1275=1 p12751=1 p12752=1 p12753=1 p12754=1 p127545_qch=1 p127545_disp=1 p127545_ect=1 p1277=1 p1278=2 p1279=1 c68=1'
             # The exact source/installer pair was verified above.
             [ "$BOOT_ARGS" = "$expected" ] || { echo '::error::P1596-DIAG: boot_args must match the locked 280-byte P1596 profile (p1278=2, p1279=1, c68=1)'; exit 1; }
@@ -198,9 +198,9 @@ jobs:
           git -C "$W/k" checkout -q "$KERNEL_REF"
           # Keep the exact pinned P1596 policy contract while allowing only
           # the paired P1596-DIAG source branch through legacy branch guards.
-          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ]; then
+          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ]; then
             case "$GITHUB_REF_NAME:$KERNEL_REF" in
-              fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag) ;;
+              fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow) ;;
               *) echo '::error::P1596-DIAG requires the exact matching source and installer refs'; exit 1 ;;
             esac
             test -s "$W/k/drivers/power/exynos/hakios.p1596_diag_impl.h" &&
@@ -1418,6 +1418,9 @@ jobs:
             if [ "${p1277_seen:-0}" = 1 ]; then lock="$W/k/devices/starlte/tools/p1277-kernel.sha"; fi
             if [ "${p1278_seen:-0}" = 1 ]; then lock="$W/k/devices/starlte/tools/p12781-kernel.sha"; fi
             if [ "${p1279_seen:-0}" = 1 ]; then lock="$W/k/devices/starlte/tools/p1596-kernel.sha"; fi
+            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
+              lock="$W/k/devices/starlte/tools/p1596-pride-mif-shadow-kernel.sha"
+            fi
             test -s "$lock" || { echo '::error::P127545 missing published kernel source lock'; exit 1; }
             want=$(tr -d '\r\n' < "$lock")
             got=$(git -C "$W/k" rev-parse HEAD)
@@ -1538,7 +1541,7 @@ jobs:
           key: theos-iOSToolchain-x86_64-iPhoneOS16.5-v1
 
       - name: Verify and stage Pride trace tools
-        if: github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag'
+        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow')
         run: |
           set -euo pipefail
           src="$W/k/devices/starlte"
@@ -1556,7 +1559,24 @@ jobs:
             cp -- "$src/tools/$file" "$out/"
           done
           cp -- "$src/docs/p1596-pride-crash-lease.md" "$out/"
-          cp -- "$src/tools/p1596-kernel.sha" "$out/"
+          lock="$src/tools/p1596-kernel.sha"
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
+            lock="$src/tools/p1596-pride-mif-shadow-kernel.sha"
+            for file in p1596-joint-evidence.mjs test-p1596-joint-evidence.mjs; do
+              test -s "$src/tools/$file"
+              cp -- "$src/tools/$file" "$out/"
+            done
+            cp -- "$src/docs/p1596-joint-diagnostics-handoff.md" "$out/"
+            node "$out/test-p1596-joint-evidence.mjs"
+            c++ -std=c++17 -O2 -UNDEBUG -Wall -Wextra -Werror -pthread \
+              "$W/k/tools/tests/test_s9_p1596_parallel_render.cpp" -o "$W/test_s9_p1596_parallel_render"
+            "$W/test_s9_p1596_parallel_render"
+            for test in test_s9_p1596_mif_switch_v2 test_s9_p1596_gpu_shadow; do
+              cc -std=c11 -O2 -UNDEBUG -Wall -Wextra -Werror "$W/k/tools/tests/$test.c" -o "$W/$test"
+              "$W/$test"
+            done
+          fi
+          cp -- "$lock" "$out/p1596-kernel.sha"
           kernel=$(git -C "$W/k" rev-parse HEAD)
           installer=$(git -C "$src" rev-parse HEAD)
           packaging=$(git -C "$W/pkg" rev-parse HEAD)
@@ -1568,7 +1588,7 @@ jobs:
           (cd "$out"; sha256sum -- *.mjs *.ps1 *.md *.sha *.json > SHA256SUMS)
 
       - name: Upload Pride trace tools (no device logs or binaries)
-        if: github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag'
+        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow')
         uses: actions/upload-artifact@v4
         with:
           name: s9-p1596-pride-trace-tools
@@ -1747,6 +1767,10 @@ jobs:
           fi
           test -f "$P/libvulkan_panfrost.dylib" && test -x "$P/vk_smoke"
           test -f "$V/libmetal2vulkan.dylib"
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
+            grep -aFq nmb_render_begin_parallel_child "$V/libmetal2vulkan.dylib" ||
+              { echo '::error::linked metal2vulkan missing P1596 parallel child state boundary'; exit 1; }
+          fi
           if [ "${{ contains(inputs.boot_args, 'c68=1') }}" = true ]; then
             [ "$(cat "$V/p1573-alignment-proof" 2>/dev/null)" = "16 $(sha256sum "$V/libmetal2vulkan.dylib" | cut -d' ' -f1)" ] || {
               echo '::error::P1573 patched runtime alignment proof absent or dylib mismatch'; exit 1;
@@ -1863,7 +1887,16 @@ jobs:
               grep -aq "p1562-poster-fault: pid=" hakios-kernel || { echo "::error::P1562 linked kernel missing fault bridge"; exit 1; }
               grep -aq "p1563-poster-exception: pid=" hakios-kernel || { echo "::error::P1563 linked kernel missing scoped exception witness"; exit 1; }
               # DIAG sysctl names must survive in the final linked BOOT kernel.
-              if [ "$(git rev-parse HEAD)" = "$(tr -d '\r\n' < devices/starlte/tools/p1596-kernel.sha)" ]; then
+              diag_lock=devices/starlte/tools/p1596-kernel.sha
+              if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
+                diag_lock=devices/starlte/tools/p1596-pride-mif-shadow-kernel.sha
+                [ "$(git rev-parse HEAD)" = "$(tr -d '\r\n' < "$diag_lock")" ] ||
+                  { echo '::error::joint diagnostics linked kernel source lock mismatch'; exit 1; }
+                for marker in p1596_mif_switch_v2 'p1596-gpu-shadow:'; do
+                  grep -aFq "$marker" hakios-kernel || { echo "::error::joint diagnostics linked kernel missing $marker"; exit 1; }
+                done
+              fi
+              if [ "$(git rev-parse HEAD)" = "$(tr -d '\r\n' < "$diag_lock")" ]; then
                 for sym in p1596_trace_info p1596_trace_page0 p1596_trace_page170 p1596_clock_page0 p1596_clock_page15 p1596_trace_block0 p1596_trace_block1 p1596_mif676_stats p1591_charger_stats; do
                   grep -aFq "$sym" hakios-kernel || { echo "::error::P1596-DIAG linked BOOT kernel missing sysctl OID $sym"; exit 1; }
                 done
@@ -2264,6 +2297,10 @@ jobs:
                   cp "$W/k/devices/starlte/docs/p1596-pride-crash-lease.md" "$W/host-evidence/"
                 fi
               fi
+            fi
+            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
+              cp -- "$W/pride-trace-tools/"p1596-joint-evidence.mjs "$W/pride-trace-tools/"test-p1596-joint-evidence.mjs \
+                "$W/pride-trace-tools/"p1596-joint-diagnostics-handoff.md "$W/pride-trace-tools/"TRACE-SOURCES.json "$W/host-evidence/"
             fi
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
             cp "$W/k/devices/starlte/tools/test-p1596-crash-debug-config.py" "$W/k/devices/starlte/tools/p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/tools/test-p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/docs/p1596-crash-ssh-debug.md" "$W/host-evidence/"
