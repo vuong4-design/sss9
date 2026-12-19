@@ -126,8 +126,8 @@ jobs:
           # P1596-DIAG: fail fast on a different boot profile or installer
           # branch. No safety changes and no new boot-time experiment flags.
           case "$GITHUB_REF_NAME:$KERNEL_REF" in
-            fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:s9/p1596-pride-typed-storage) ;;
-            fix/s9-p1596-diag-installer:*|fix/s9-p1596-pride-resource-installer:*|fix/s9-p1596-pride-mif-shadow-installer:*|*:s9/p1596-diag|*:s9/p1596-pride-resource-diag|*:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:*|*:s9/p1596-pride-typed-storage)
+            fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:s9/p1596-pride-typed-storage|fix/s9-p1596-thermal-control-installer:s9/p1596-pride-typed-storage) ;;
+            fix/s9-p1596-diag-installer:*|fix/s9-p1596-pride-resource-installer:*|fix/s9-p1596-pride-mif-shadow-installer:*|*:s9/p1596-diag|*:s9/p1596-pride-resource-diag|*:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:*|fix/s9-p1596-thermal-control-installer:*|*:s9/p1596-pride-typed-storage)
               echo '::error::P1596-DIAG requires the exact matching source and installer refs'; exit 1 ;;
           esac
           if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ] || [ "$KERNEL_REF" = 's9/p1596-pride-typed-storage' ]; then
@@ -141,6 +141,9 @@ jobs:
           if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
             [ "$CRASH_DIAGNOSTICS:$SSH_DEBUG:$SSH_AUTH" = true:true:alpine ] ||
               { echo '::error::P1596 typed-storage comparison requires the same crash and SSH profile as the trace-only build'; exit 1; }
+          elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
+            [ "$CRASH_DIAGNOSTICS:$SSH_DEBUG:$SSH_AUTH" = false:false:alpine ] ||
+              { echo '::error::P1596 thermal BOOT control requires crash diagnostics and bundled SSH off'; exit 1; }
           fi
           # P12.2 includes the P9 panel driver. Request its initialization
           # explicitly; panel=1 is NOT panel_sleep=1 or p9_panel_mode=1.
@@ -200,7 +203,7 @@ jobs:
           # the fork carries the IRQ work (irq-fallback); upstream is Scion-Project/scion-kernel
           git clone -q --filter=blob:none "https://github.com/${GITHUB_REPOSITORY_OWNER:-vuong4-design}/s-kernel.git" "$W/k"
           git -C "$W/k" checkout -q "$KERNEL_REF"
-          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
             [ "$PACKAGING_REF" = '54ae71c61be964582d2b97b5f3e5cee9fee481a9' ] ||
               { echo '::error::P1596 typed-storage comparison requires the original packaging commit'; exit 1; }
           fi
@@ -208,7 +211,7 @@ jobs:
           # the paired P1596-DIAG source branch through legacy branch guards.
           if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ] || [ "$KERNEL_REF" = 's9/p1596-pride-typed-storage' ]; then
             case "$GITHUB_REF_NAME:$KERNEL_REF" in
-              fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:s9/p1596-pride-typed-storage) ;;
+              fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:s9/p1596-pride-typed-storage|fix/s9-p1596-thermal-control-installer:s9/p1596-pride-typed-storage) ;;
               *) echo '::error::P1596-DIAG requires the exact matching source and installer refs'; exit 1 ;;
             esac
             test -s "$W/k/drivers/power/exynos/hakios.p1596_diag_impl.h" &&
@@ -1428,7 +1431,7 @@ jobs:
             if [ "${p1279_seen:-0}" = 1 ]; then lock="$W/k/devices/starlte/tools/p1596-kernel.sha"; fi
             if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
               lock="$W/k/devices/starlte/tools/p1596-pride-mif-shadow-kernel.sha"
-            elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+            elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
               lock="$W/k/devices/starlte/tools/p1596-pride-typed-storage-kernel.sha"
             fi
             test -s "$lock" || { echo '::error::P127545 missing published kernel source lock'; exit 1; }
@@ -1551,7 +1554,7 @@ jobs:
           key: theos-iOSToolchain-x86_64-iPhoneOS16.5-v1
 
       - name: Verify and stage Pride trace tools
-        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow') || (github.ref_name == 'fix/s9-p1596-pride-typed-storage-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage')
+        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow') || (github.ref_name == 'fix/s9-p1596-pride-typed-storage-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage') || (github.ref_name == 'fix/s9-p1596-thermal-control-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage')
         run: |
           set -euo pipefail
           src="$W/k/devices/starlte"
@@ -1570,9 +1573,9 @@ jobs:
           done
           cp -- "$src/docs/p1596-pride-crash-lease.md" "$out/"
           lock="$src/tools/p1596-kernel.sha"
-          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
             lock="$src/tools/p1596-pride-mif-shadow-kernel.sha"
-            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
               lock="$src/tools/p1596-pride-typed-storage-kernel.sha"
               test -s "$W/k/tools/metal/m2v/0022-p1596-pride-typed-storage.patch"
               python3 "$src/tools/test-p1596-panvk-build-diagnostics.py" "$W/k/tools/mk-panvk.sh"
@@ -1605,7 +1608,7 @@ jobs:
           (cd "$out"; sha256sum -- *.mjs *.ps1 *.md *.sha *.json > SHA256SUMS)
 
       - name: Upload Pride trace tools (no device logs or binaries)
-        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow') || (github.ref_name == 'fix/s9-p1596-pride-typed-storage-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage')
+        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow') || (github.ref_name == 'fix/s9-p1596-pride-typed-storage-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage') || (github.ref_name == 'fix/s9-p1596-thermal-control-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage')
         uses: actions/upload-artifact@v4
         with:
           name: s9-p1596-pride-trace-tools
@@ -1786,7 +1789,7 @@ jobs:
           fi
           test -f "$P/libvulkan_panfrost.dylib" && test -x "$P/vk_smoke"
           test -f "$V/libmetal2vulkan.dylib"
-          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
             grep -aFq nmb_render_begin_parallel_child "$V/libmetal2vulkan.dylib" ||
               { echo '::error::linked metal2vulkan missing P1596 parallel child state boundary'; exit 1; }
             for trace_symbol in nmb_p1596_compute_dispatch_trace nmb_p1596_compute_indirect_trace; do
@@ -2232,10 +2235,20 @@ jobs:
             KARGS+=(-k "$d=$W/kernels/kernel-$d")
           done
           mkdir -p "$W/out"
-          SCION_KERNEL="$W/k" "$W/pkg/universal/mkinstaller.sh" -K "$W/k" -s "$W/k/userland/system.apfs" \
-            "${KARGS[@]}" \
-            -r "$W/k/userland/root.apfs" -p "$PARTITION" -t "$TIME_LIMIT" -U "${UARGS[@]}" \
-            -a "starlte=$S9_EXTRA" -o "$W/out/scion-exynos9810-installer-format-userdata.zip"
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
+            src="$W/k/devices/starlte/tools"
+            image="$W/out/scion-starlte-thermal-boot-only.img"
+            [ "$PARTITION:$TIME_LIMIT:$USERDATA_BLOCKS" = SYSTEM:0:starlte=13917184 ]
+            python3 -B "$src/test-p1596-thermal-boot.py"
+            bash "$src/p1596-thermal-boot.sh" "$W" "$image" "$S9_EXTRA" "$W/thermal-boot.log"
+            python3 -B "$src/p1596-thermal-boot-audit.py" "$W/k" "$W/kernels/kernel-starlte" \
+              "$W/k/userland/root.apfs" "$image" "$W/THERMAL-BOOT-ONLY.json" "$GITHUB_SHA"
+          else
+            SCION_KERNEL="$W/k" "$W/pkg/universal/mkinstaller.sh" -K "$W/k" -s "$W/k/userland/system.apfs" \
+              "${KARGS[@]}" \
+              -r "$W/k/userland/root.apfs" -p "$PARTITION" -t "$TIME_LIMIT" -U "${UARGS[@]}" \
+              -a "starlte=$S9_EXTRA" -o "$W/out/scion-exynos9810-installer-format-userdata.zip"
+          fi
 
       - name: Encrypt it (the installer inside, untouched), and check the archive
         env:
@@ -2244,11 +2257,23 @@ jobs:
           TIME_LIMIT: ${{ inputs.time_limit }}
         run: |
           P="$W/pack" && mkdir -p "$P"
-          mv "$W/out/scion-exynos9810-installer-format-userdata.zip" "$P/"
-          (cd "$P" && sha256sum scion-exynos9810-installer-format-userdata.zip > SHA256SUMS)
+          payload=scion-exynos9810-installer-format-userdata.zip
+          archive=scion-exynos9810-installer-format-userdata.7z
+          receipts=()
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
+            payload=scion-starlte-thermal-boot-only.img
+            archive=scion-exynos9810-thermal-boot-only.7z
+            cp "$W/THERMAL-BOOT-ONLY.json" "$P/"
+            receipts+=(THERMAL-BOOT-ONLY.json)
+          fi
+          mv "$W/out/$payload" "$P/"
+          (cd "$P" && sha256sum "$payload" > SHA256SUMS)
           rev="${{ steps.sources.outputs.p12754_revision }}"
           [ "${{ steps.sources.outputs.p12754 }}" = 1 ] || rev=0
           python3 -c 'import json,sys; print(json.dumps(dict(kernel_commit=sys.argv[1],installer_commit=sys.argv[2],packaging_commit=sys.argv[3],p12754_revision=int(sys.argv[4]),run_id=sys.argv[5],p1277_revision=int(sys.argv[6]),p1278_revision=int(sys.argv[7]),p1279_revision=int(sys.argv[8]),p12710_revision=10 if int(sys.argv[8])==9 else 0,p12711_revision=11 if int(sys.argv[8])==9 else 0,p12712_revision=12 if int(sys.argv[8])==9 else 0,p12713_revision=13 if int(sys.argv[8])==9 else 0,p12714_revision=14 if int(sys.argv[8])==9 else 0,p127141_revision=141 if int(sys.argv[8])==9 else 0,p127142_revision=142 if int(sys.argv[8])==9 else 0,p127143_revision=143 if int(sys.argv[8])==9 else 0,p127144_revision=144 if int(sys.argv[8])==9 else 0,p127145_revision=145 if int(sys.argv[8])==9 else 0,p127146_revision=146 if int(sys.argv[8])==9 else 0,p1271461_revision=1461 if int(sys.argv[8])==9 else 0,p1271462_revision=1462 if int(sys.argv[8])==9 else 0,p1271463_revision=1463 if int(sys.argv[8])==9 else 0,p1271464_revision=1464 if int(sys.argv[8])==9 else 0,p1271465_revision=1465 if int(sys.argv[8])==9 else 0,p1271466_revision=1466 if int(sys.argv[8])==9 else 0,p1271467_revision=1467 if int(sys.argv[8])==9 else 0,p1271468_revision=1468 if int(sys.argv[8])==9 else 0,p1271469_revision=1469 if int(sys.argv[8])==9 else 0,p127147_revision=147 if int(sys.argv[8])==9 else 0,p127148_revision=148 if int(sys.argv[8])==9 else 0,p127149_revision=149 if int(sys.argv[8])==9 else 0,p150_revision=150 if int(sys.argv[8])==9 else 0,p152_revision=152 if int(sys.argv[8])==9 else 0,p1521_revision=1521 if int(sys.argv[8])==9 else 0,p1522_revision=1522 if int(sys.argv[8])==9 else 0,p1523_revision=1523 if int(sys.argv[8])==9 else 0,p1524_revision=1524 if int(sys.argv[8])==9 else 0,p1525_revision=1525 if int(sys.argv[8])==9 else 0,p1526_revision=1526 if int(sys.argv[8])==9 else 0,p1527_revision=1527 if int(sys.argv[8])==9 else 0,p1528_revision=1528 if int(sys.argv[8])==9 else 0,p1529_revision=1529 if int(sys.argv[8])==9 else 0,p1530_revision=1530 if int(sys.argv[8])==9 else 0,p1531_revision=1531 if int(sys.argv[8])==9 else 0,p1532_revision=1532 if int(sys.argv[8])==9 else 0,p1533_revision=1533 if int(sys.argv[8])==9 else 0,p1534_revision=1534 if int(sys.argv[8])==9 else 0,p1535_revision=1535 if int(sys.argv[8])==9 else 0,p1536_revision=1536 if int(sys.argv[8])==9 else 0,p1537_revision=1537 if int(sys.argv[8])==9 else 0,p15371_revision=15371 if int(sys.argv[8])==9 else 0,p1538_revision=1538 if int(sys.argv[8])==9 else 0,p1539_revision=1539 if int(sys.argv[8])==9 else 0,p1540_revision=1540 if int(sys.argv[8])==9 else 0,p1541_revision=1541 if int(sys.argv[8])==9 else 0,p1542_revision=1542 if int(sys.argv[8])==9 else 0,p1543_revision=1543 if int(sys.argv[8])==9 else 0,p1544_revision=1544 if int(sys.argv[8])==9 else 0,p1545_revision=1545 if int(sys.argv[8])==9 else 0,p1546_revision=1546 if int(sys.argv[8])==9 else 0,p1547_revision=1547 if int(sys.argv[8])==9 else 0,p1548_revision=1548 if int(sys.argv[8])==9 else 0,p1549_revision=1549 if int(sys.argv[8])==9 else 0,p1550_revision=1550 if int(sys.argv[8])==9 else 0,p1551_revision=1551 if int(sys.argv[8])==9 else 0,p1552_revision=1552 if int(sys.argv[8])==9 else 0,p1553_revision=1553 if int(sys.argv[8])==9 else 0,p1554_revision=1554 if int(sys.argv[8])==9 else 0,p1555_revision=1555 if int(sys.argv[8])==9 else 0,p1556_revision=1556 if int(sys.argv[8])==9 else 0,p1557_revision=1557 if int(sys.argv[8])==9 else 0,p1558_revision=1558 if int(sys.argv[8])==9 else 0,p1559_revision=1559 if int(sys.argv[8])==9 else 0,p1560_revision=1560 if int(sys.argv[8])==9 else 0,p1561_revision=1561 if int(sys.argv[8])==9 else 0,p1562_revision=1562 if int(sys.argv[8])==9 else 0,p1563_revision=1563 if int(sys.argv[8])==9 else 0,p1564_revision=1564 if int(sys.argv[8])==9 else 0,p1565_revision=1565 if int(sys.argv[8])==9 else 0,p1566_revision=1566 if int(sys.argv[8])==9 else 0,p1567_revision=1567 if int(sys.argv[8])==9 else 0,p1568_revision=1568 if int(sys.argv[8])==9 else 0,p1569_revision=1569 if int(sys.argv[8])==9 else 0,p1570_revision=1570 if int(sys.argv[8])==9 else 0,p1571_revision=1571 if int(sys.argv[8])==9 else 0,p1572_revision=1572 if int(sys.argv[8])==9 else 0,p1573_revision=1573 if int(sys.argv[8])==9 else 0,p1574_revision=1574 if int(sys.argv[8])==9 else 0,p1575_revision=1575 if int(sys.argv[8])==9 else 0,p1576_revision=1576 if int(sys.argv[8])==9 else 0,p1577_revision=1577 if int(sys.argv[8])==9 else 0,p1578_revision=1578 if int(sys.argv[8])==9 else 0,p1579_revision=1579 if int(sys.argv[8])==9 else 0,p1580_revision=1580 if int(sys.argv[8])==9 else 0,p1581_revision=1581 if int(sys.argv[8])==9 else 0,p1582_revision=1582 if int(sys.argv[8])==9 else 0,p1583_revision=1583 if int(sys.argv[8])==9 else 0,p1584_revision=1584 if int(sys.argv[8])==9 else 0,p1585_revision=1585 if int(sys.argv[8])==9 else 0,p1586_revision=1586 if int(sys.argv[8])==9 else 0,p1587_revision=1587 if int(sys.argv[8])==9 else 0,p1588_revision=1588 if int(sys.argv[8])==9 else 0,p1589_revision=1589 if int(sys.argv[8])==9 else 0,p1590_revision=1590 if int(sys.argv[8])==9 else 0,xnu_commit=sys.argv[9],xnu_ref=sys.argv[10]),indent=2))' "$(git -C "$W/k" rev-parse HEAD)" "$GITHUB_SHA" "$(git -C "$W/pkg" rev-parse HEAD)" "$rev" "$GITHUB_RUN_ID" "$(if [ "${{ steps.sources.outputs.p1277 }}" = 1 ]; then echo 7; else echo 0; fi)" "$(if [ "${{ steps.sources.outputs.p1278 }}" = 1 ]; then echo 81; else echo 0; fi)" "$(if [ "${{ steps.sources.outputs.p1279 }}" = 1 ]; then echo 9; else echo 0; fi)" "$(awk '$1=="fork_commit"{v=$2}END{print v}' "$W/k/profiles/ios-16.5.conf")" "$(awk '$1=="fork_branch"{v=$2}END{print v}' "$W/k/profiles/ios-16.5.conf")" > "$P/SOURCE-MANIFEST.json"
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
+            cp "$W/k/devices/starlte/docs/p1596-thermal-boot-control.md" "$P/README.txt"
+          else
           cat > "$P/README.txt" <<EOF
           Scion for the Galaxy S9 (SM-G960F), built $(date -u +%Y-%m-%d) by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
           kernel repo $(git -C "$W/k" rev-parse HEAD), device repo $GITHUB_SHA, system image to $PARTITION
@@ -2279,15 +2304,19 @@ jobs:
           From a terminal (Sileo > Havoc > NewTerm 3): sudo /var/jb/usr/bin/ipainstaller FILE.ipa
           (mobile's default password is "alpine"; change it with passwd).
           EOF
+          fi
           cp "$W/P1590-JOB-AUDIT.txt" "$P/P1590-JOB-AUDIT.txt"
           cp "$W/P1590-SYMBOLS.json.gz" "$P/P1590-SYMBOLS.json.gz"
-          A="$W/upload/scion-exynos9810-installer-format-userdata.7z" && mkdir -p "$W/upload"
-          (cd "$P" && 7z a -t7z -mx=0 -mhe=on -p"$PASS" "$A" scion-exynos9810-installer-format-userdata.zip SHA256SUMS README.txt SOURCE-MANIFEST.json P1590-JOB-AUDIT.txt P1590-SYMBOLS.json.gz > /dev/null)
-          # the archive opens with the passphrase, and the zip inside is the one made above
+          A="$W/upload/$archive" && mkdir -p "$W/upload"
+          (cd "$P" && 7z a -t7z -mx=0 -mhe=on -p"$PASS" "$A" "$payload" SHA256SUMS README.txt SOURCE-MANIFEST.json P1590-JOB-AUDIT.txt P1590-SYMBOLS.json.gz "${receipts[@]}" > /dev/null)
+          # The archive opens with the passphrase, and its payload is unchanged.
           7z t -p"$PASS" "$A" > /dev/null
           want=$(cut -d' ' -f1 "$P/SHA256SUMS")
-          got=$(7z x -so -p"$PASS" "$A" scion-exynos9810-installer-format-userdata.zip | sha256sum | cut -d' ' -f1)
-          [ "$got" = "$want" ] || { echo "::error::the zip inside the archive is not the installer"; exit 1; }
+          got=$(7z x -so -p"$PASS" "$A" "$payload" | sha256sum | cut -d' ' -f1)
+          [ "$got" = "$want" ] || { echo "::error::encrypted payload checksum mismatch"; exit 1; }
+          for receipt in "${receipts[@]}"; do
+            7z x -so -p"$PASS" "$A" "$receipt" | cmp - "$P/$receipt"
+          done
           7z x -so -p"$PASS" "$A" SOURCE-MANIFEST.json | cmp - "$P/SOURCE-MANIFEST.json" || { echo "::error::source manifest mismatch"; exit 1; }
           7z x -so -p"$PASS" "$A" P1590-JOB-AUDIT.txt | cmp - "$P/P1590-JOB-AUDIT.txt" || { echo "::error::P1587 job audit mismatch"; exit 1; }
           7z x -so -p"$PASS" "$A" P1590-SYMBOLS.json.gz | cmp - "$P/P1590-SYMBOLS.json.gz" || { echo "::error::P1588 index mismatch"; exit 1; }
@@ -2321,15 +2350,18 @@ jobs:
                 fi
               fi
             fi
-            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
               cp -- "$W/pride-trace-tools/"p1596-joint-evidence.mjs "$W/pride-trace-tools/"test-p1596-joint-evidence.mjs \
                 "$W/pride-trace-tools/"p1596-joint-diagnostics-handoff.md "$W/pride-trace-tools/"p1596-pride-format-trace.md \
                 "$W/pride-trace-tools/"TRACE-SOURCES.json "$W/host-evidence/"
-              if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
+              if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
                 cp -- "$W/pride-trace-tools/s9-p1596-pride-typed-storage.md" "$W/host-evidence/"
               fi
             fi
             cp "$P/P1590-JOB-AUDIT.txt" "$P/SOURCE-MANIFEST.json" "$W/host-evidence/"
+            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ]; then
+              cp "$P/THERMAL-BOOT-ONLY.json" "$P/README.txt" "$W/host-evidence/"
+            fi
             cp "$W/k/devices/starlte/tools/test-p1596-crash-debug-config.py" "$W/k/devices/starlte/tools/p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/tools/test-p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/docs/p1596-crash-ssh-debug.md" "$W/host-evidence/"
             test ! -f "$W/P1596-DEBUG-BUILD.txt" || cp "$W/P1596-DEBUG-BUILD.txt" "$W/host-evidence/"
             test ! -f "$W/P1596-SSH-HOST-FINGERPRINT.txt" || cp "$W/P1596-SSH-HOST-FINGERPRINT.txt" "$W/host-evidence/"
@@ -2340,8 +2372,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: scion-exynos9810-installer-format-userdata
-          path: /mnt/w/upload/scion-exynos9810-installer-format-userdata.7z
+          name: ${{ github.ref_name == 'fix/s9-p1596-thermal-control-installer' && 'scion-exynos9810-thermal-boot-only' || 'scion-exynos9810-installer-format-userdata' }}
+          path: /mnt/w/upload/${{ github.ref_name == 'fix/s9-p1596-thermal-control-installer' && 'scion-exynos9810-thermal-boot-only.7z' || 'scion-exynos9810-installer-format-userdata.7z' }}
           compression-level: 0
           retention-days: 3
 
