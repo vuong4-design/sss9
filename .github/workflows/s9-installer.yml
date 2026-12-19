@@ -1575,6 +1575,7 @@ jobs:
             if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
               lock="$src/tools/p1596-pride-typed-storage-kernel.sha"
               test -s "$W/k/tools/metal/m2v/0022-p1596-pride-typed-storage.patch"
+              python3 "$src/tools/test-p1596-panvk-build-diagnostics.py" "$W/k/tools/mk-panvk.sh"
               cp -- "$W/k/docs/s9-p1596-pride-typed-storage.md" "$out/"
             fi
             for file in p1596-joint-evidence.mjs test-p1596-joint-evidence.mjs; do
@@ -1737,6 +1738,7 @@ jobs:
           key: metal2vulkan-ios-${{ steps.sources.outputs.m2v }}
 
       - name: The S9's Metal on Vulkan (PanVK and metal2vulkan; metal=true)
+        id: s9-metal-vulkan
         if: inputs.metal
         working-directory: /mnt/w/k
         run: |
@@ -1750,14 +1752,15 @@ jobs:
           if [ ! -f "$P/libvulkan_panfrost.dylib" ] || [ ! -x "$P/vk_smoke" ] ||
              { [ "$P12751_DUAL" = 1 ] && { [ ! -s "$P/libvulkan_panfrost_opt.dylib" ] || [ ! -x "$P/vk_smoke_opt" ] || [ ! -s "$P/p12751-verify.json" ] || [ ! -s "$P/p12751-null-plan.json" ]; }; }; then
             echo "PanVK: Mesa 25.0.7's Vulkan driver for the Mali-G72 (tools/mk-panvk.sh)"
-            tools/mk-panvk.sh > "$W/panvk.log" 2>&1 || {
-              echo "::error::PanVK did not build"
-              grep -a -n -B3 -A15 -E "(: error:|error:|FAILED|ninja: build stopped)" "$W/panvk.log" | tail -120 || true
-              echo "== the last 80 lines of $W/panvk.log"
-              tail -80 "$W/panvk.log"
-              exit 1
-            }
-            tail -3 "$W/panvk.log"
+            if tools/mk-panvk.sh > "$W/panvk.log" 2>&1; then
+              tail -3 "$W/panvk.log"
+            else
+              panvk_rc=$?
+              echo "::error::PanVK did not build (exit $panvk_rc)"
+              python3 devices/starlte/tools/p1596-panvk-build-diagnostics.py --work "$W" --status "$panvk_rc" ||
+                echo '::warning::PanVK evidence helper failed; preserving the build exit status'
+              exit "$panvk_rc"
+            fi
           else
             echo "PanVK: the cache's $P/libvulkan_panfrost.dylib"
           fi
@@ -1783,7 +1786,7 @@ jobs:
           fi
           test -f "$P/libvulkan_panfrost.dylib" && test -x "$P/vk_smoke"
           test -f "$V/libmetal2vulkan.dylib"
-          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ]; then
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
             grep -aFq nmb_render_begin_parallel_child "$V/libmetal2vulkan.dylib" ||
               { echo '::error::linked metal2vulkan missing P1596 parallel child state boundary'; exit 1; }
             for trace_symbol in nmb_p1596_compute_dispatch_trace nmb_p1596_compute_indirect_trace; do
@@ -2359,6 +2362,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: PanVK build failure phase and sanitized evidence
+        if: failure() && steps.s9-metal-vulkan.conclusion == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: s9-panvk-build-evidence
+          path: /mnt/w/panvk-build-evidence
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Build logs (no Apple files in them)
         if: failure()
         uses: actions/upload-artifact@v4
@@ -2367,9 +2379,7 @@ jobs:
           path: |
             /mnt/w/kernel.log
             /mnt/w/userland.log
-            /mnt/w/panvk.log
             /mnt/w/metal2vulkan.log
             /mnt/w/k/xnu-deps/*.log
-            /mnt/w/k/xnu-deps/build/panvk/*.log
           retention-days: 7
           if-no-files-found: ignore

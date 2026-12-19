@@ -20,6 +20,17 @@ remain `-1`. For this source lock, the expected runtime on boot is
 `metal2vulkan-720ef1ce9ae2-c22927fe6fb4edb4`. Keep that identity, the source
 manifest, and the matching serial log together.
 
+## PanVK build failures
+
+The candidate's PanVK build reports a controlled phase and the original
+exit code without printing shell commands or the environment. On a PanVK
+failure, Actions also stages the small text-only artifact
+s9-panvk-build-evidence, with status.json, any Meson/Ninja logs that exist
+(including the nested Meson logs), and an inventory of missing files.
+The logs are size-bounded and URLs/credential fields are omitted. The
+same archive URL, pinned SHA-256, PanVK source/options, and runtime safety
+guards are used. This diagnostic does not change the R16/R8 source patch.
+
 ## Capture
 
 1. Check the Actions source lock and the runtime identifier printed on boot.
