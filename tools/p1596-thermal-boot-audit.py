@@ -19,6 +19,8 @@ ROOT_RUNTIME = "/lib/libmetal2vulkan.dylib"
 SYSTEM_RUNTIME = "/usr/local/redwood" + ROOT_RUNTIME
 ROOT_PROFILER = "/lib/libhakios.profiler.dylib"
 PROFILER_WITNESS = b"p1598-cache:"
+P1598_FOLLOWUP_PROFILE = "P1598_POSTER_TRACE_2C_FOLLOWUP_BOOT_ONLY"
+P1598_V2_WITNESSES = (PROFILER_WITNESS, b"trace_contract=%u", b"op=ds_refresh_summary", b"milestone=FINISH_RETURN", b"SYNC_RECEIVER_CONTEXT")
 # #26 telemetry: payload command line after the two loader fields, NOT the
 # loader-added debug, rd, ufs_shared_pa or hakios_kver prefix.
 LOCKED_ARGS = (
@@ -125,8 +127,9 @@ def prove_profiler_dylib(volume, profiler_dylib, witness=PROFILER_WITNESS):
         and struct.unpack_from("<I", data, 12)[0] == 6,
         "built profiler dylib is not an arm64 Mach-O dylib",
     )
-    if witness:
-        require(witness in data, "built profiler dylib missing expected witness")
+    witnesses = (witness,) if isinstance(witness, bytes) else witness
+    for marker in witnesses or ():
+        require(marker in data, "built profiler dylib missing expected witness: " + marker.decode('ascii'))
     sha = hashlib.sha256(data).hexdigest()
     entry = volume.lookup(ROOT_PROFILER)
     require(entry is not None and entry[1] == 8, "missing regular profiler dylib in BOOT ramdisk: " + ROOT_PROFILER)
@@ -220,10 +223,13 @@ def main():
     try:
         require(re.fullmatch("[0-9a-f]{40}", args.installer_sha), "installer SHA malformed")
         require(re.fullmatch("[0-9a-f]{40}", args.kernel_sha), "kernel SHA malformed")
+        followup = args.profile == P1598_FOLLOWUP_PROFILE
+        require(not followup or args.profiler_dylib is not None, "P1598 followup requires profiler dylib audit")
         jobs, runtime_sha = audit_root(args.kernel_src, args.root, args.system_companion, args.linked_metal)
         profiler_meta = None
         if args.profiler_dylib is not None:
-            profiler_meta = audit_profiler_in_root(args.kernel_src, args.root, args.profiler_dylib)
+            profiler_meta = audit_profiler_in_root(args.kernel_src, args.root, args.profiler_dylib,
+                                                   witness=P1598_V2_WITNESSES if followup else PROFILER_WITNESS)
         boot_epoch = audit_boot(args.boot, args.kernel, args.root)
         receipt = dict(version=1, profile=args.profile, device="starlte",
                        reference_ci=50508572341, reference_installer=BASE_INSTALLER,
@@ -244,6 +250,8 @@ def main():
             receipt["profiler_dylib_type"] = profiler_meta["type"]
             receipt["profiler_dylib_size"] = profiler_meta["size"]
             receipt["profiler_dylib_sha256"] = profiler_meta["sha256"]
+        if followup:
+            receipt["trace_contract"] = 2
         args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf8")
         print(f"PASS P1596 BOOT-only payload: kernel, root, {jobs} Redwood jobs, epoch={boot_epoch}, locked boot args")
         print(f"PASS P1596 Metal BOOT symlink and CI companion SYSTEM bytes: {RUNTIME} sha256={runtime_sha}; SYSTEM is not packaged")

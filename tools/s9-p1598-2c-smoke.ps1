@@ -8,7 +8,8 @@ param(
  [switch]$DiagTrace,
  [string]$OutDir=(Join-Path $PWD ('p1598-2c-'+(Get-Date -Format yyyyMMdd-HHmmss))),
  [ValidateNotNullOrEmpty()][string]$ReceiptPath=(Join-Path $PSScriptRoot 'P1598-POSTER-TRACE-2C-BOOT-ONLY.json'),
- [ValidateNotNullOrEmpty()][string]$ReplayDir
+ [ValidateNotNullOrEmpty()][string]$ReplayDir,
+ [switch]$AllowLegacyReceiptForReplay
 )
 $ErrorActionPreference='Stop'
 $script:ReadKeys=@('p1596_revision','p1596_mif676_stats','p1595_revision','p1595_mif_stats','p1594_revision','p1594_bus_stats','p1593_revision','p1593_power_stats','p1592_revision','p1592_thermal_stats','p1591_revision','p1591_charger_stats','p1590_revision','p1589_revision','p1589_cc_partition','p1588_revision','p1587_revision','p1587_cap','p1587_iobmd','p1586_revision','p1586_gpu_wait','p1585_revision','p1585_pmap_wc','p1585_reclaim_age','p1584_revision','p1584_ref','p1584_vm_entry','p1584_reclaim','p1584_medium_unmap','p1583_revision','p1583_iomd','p1583_reclaim','p1583_submit','p1582_revision','p1582_iobmd','p1582_job_lock','p1581_revision','p1581_small_unmap','p1580_revision','p1580_close_sizes','p1579_revision','p1579_handoff','p1578_revision','p1578_cc_stats','p1577_revision','p1577_cap','p1576_revision','p1576_map_stats','p1575_revision','p1575_hot_stats','p1574_revision','p1574_lifetime_stats','p1573_revision','p1573_bo_stats','p1573_close_stats','p1573_mfc_stats','p1572_revision','p1571_revision','p1571_gate_stats','p1570_revision','p1570_buck_stats','p1570_rate_stats','p1569_revision','p1569_rate_stats','p1569_wait_stats','p1568_revision','p1568_profile','p1568_span_stats','p1568_fast_stats','p1567_revision','p1567_profile','p1567_account_stats','p1567_wait_stats','p1566_revision','p1566_profile','p1566_bg_stats','p1566_wait_stats','p1565_revision','p1565_profile','p1565_window','p1565_attach_stats','p1564_revision','p1564_profile','p1564_switch','p1563_revision','p1563_profile','p1563_window','p12711_ro_stats','p1562_revision','p1562_profile','p1561_revision','p1561_profile','p1560_revision','p1560_profile','p1559_revision','p1559_profile','p1559_cc_battery','p1558_revision','p1558_profile','p1558_cc_reason','p1557_revision','p1557_profile','p1557_cc_handoff','p1557_cc_audit','p1556_revision','p1556_profile','p1556_input_stats','p152_ufs_latency_stats','p1528_ufs_wait0','p1534_floor_io','p1540_floor_timing','p1555_revision','p1555_profile','p1555_mag_stats','p1554_revision','p1554_profile','p127143_shub_rates','p1553_revision','p1553_profile','p1553_lifecycle_stats','p1552_revision','p1552_profile','p1552_source_stats','p1551_revision','p1551_input_stats','p1550_revision','p1550_profile','p1550_charger_stats','p1550_floor_stats','p1550_mali_stats','p1541_floor_auto_stats','p1537_adaptive_stats','p1549_revision','p1549_charger_stats','p1547_revision','p1547_profile','p1547_gpu_stats','p1547_shub_stats','p1546_revision','p1546_profile','p1546_policy_stats','p1546_gpu_auto_stats','p1530_temperature','p1273_boot_identity','p9_panel_stats','p1533_wifi_link','p1539_gpu_stats','p1542_gpu_stats','p12714_thermal_stats','p12714_pacing_stats','p152_startup_stats','p1533_floor_stats','p1231_ufs_stats','p1522_ufs_irq','p1522_gl_timing_stride','p12711_hash_policy','p127149_present_stats','p1540_acpm_stats','p127148_pd_stats','p127545_cmu','p127142_charger_stats','p127148_abox_stats','p127148_gpu_stats')
@@ -144,11 +145,33 @@ $script:P1597Package=''
 $script:P1597Args=''
 $script:P1598Epoch=[int64]-1
 $script:P1598Profile=''
+$script:P1598TraceContract=0
 $script:P1598ProfilerSha256=''
 $script:P1598ReceiptLoaded=$false
-function Load-P1598Receipt([string]$Path){
+function Load-P1598Receipt([string]$Path,[switch]$AllowLegacy){
+ $script:P1598ReceiptLoaded=$false
+ $script:P1597Bound=$false
  if(!$Path -or !(Test-Path -LiteralPath $Path -PathType Leaf)){throw "P1598_RECEIPT_MISSING: $Path"}
  $r=Get-Content -LiteralPath $Path -Raw -Encoding UTF8|ConvertFrom-Json
+ if($r -isnot [pscustomobject] -or ($r.version -isnot [int] -and $r.version -isnot [long]) -or $r.version -ne 1){throw 'P1598_RECEIPT_VERSION'}
+ $profile=[string]$r.profile
+ if($profile -ceq 'P1598_POSTER_TRACE_2C_FOLLOWUP_BOOT_ONLY' -and ($r.trace_contract -is [int] -or $r.trace_contract -is [long]) -and $r.trace_contract -eq 2){
+  $traceContract=2
+  if(
+     [string]$r.boot_write_target -cne 'BOOT' -or
+     $r.userdata_format_payload -isnot [bool] -or $r.userdata_format_payload -or
+     $r.existing_system_required -isnot [bool] -or !$r.existing_system_required -or
+     $r.companion_system_packaged -isnot [bool] -or $r.companion_system_packaged -or
+     $r.crash_diagnostics -isnot [bool] -or $r.crash_diagnostics -or
+     $r.bundled_ssh -isnot [bool] -or $r.bundled_ssh -or
+     [string]$r.runtime -cne 'metal2vulkan-720ef1ce9ae2-c22927fe6fb4edb4'){
+   throw 'P1598_RECEIPT_BOOT_ONLY_SCOPE'
+  }
+ }elseif($AllowLegacy -and $profile -ceq 'P1598_POSTER_TRACE_2C_BOOT_ONLY' -and !$r.PSObject.Properties['trace_contract']){
+  $traceContract=1
+ }else{
+  throw 'P1598_RECEIPT_TRACE_CONTRACT: v2 receipt required (v1 only with explicit offline replay)'
+ }
  foreach($f in @('kernel_commit','installer_commit','packaging_commit')){
   if([string]$r.$f -cnotmatch '^[0-9a-f]{40}$'){throw "P1598_RECEIPT_BAD_$($f.ToUpper())"}
  }
@@ -162,7 +185,8 @@ function Load-P1598Receipt([string]$Path){
  $script:P1597Package=[string]$r.packaging_commit
  $script:P1597Args=[string]$r.boot_args
  $script:P1598Epoch=[int64]$r.boot_epoch
- $script:P1598Profile=[string]$r.profile
+ $script:P1598Profile=$profile
+ $script:P1598TraceContract=$traceContract
  $script:P1598ProfilerSha256=[string]$r.profiler_dylib_sha256
  $script:P1598ReceiptLoaded=$true
 }
@@ -180,10 +204,10 @@ function Record-P1597BootLine([string]$Line){
 }
 function Observe-P1597Serial([string]$Chunk){
  $part=$script:P1597SerialRemainder+$Chunk
- $last=$part.LastIndexOf([char]10)
+ $last=[Math]::Max($part.LastIndexOf([char]10),$part.LastIndexOf([char]13))
  if($last -ge 0){
   $complete=$part.Substring(0,$last+1)
-  if($complete.Contains('boot-args = ')){foreach($line in ($complete -split '\r?\n')){Record-P1597BootLine $line}}
+  if($complete.Contains('boot-args = ')){foreach($line in ($complete -split '\r\n|[\r\n]')){Record-P1597BootLine $line}}
   $part=$part.Substring($last+1)
  }
  if($part.Length -gt 65536){throw 'P1597_SERIAL_LINE_UNBOUNDED'}
@@ -197,7 +221,7 @@ function Assert-P1597Boot([string]$Identity){
  if($script:P1597BootArgs -cnotmatch ($prefix+[regex]::Escape($script:P1597Args)+'$')){throw 'P1598_RECEIPT_BOOT_PROFILE_MISMATCH'}
  if($Identity -cnotmatch '^version=1 nonce=(?<nonce>[0-9a-f]{16})$' -or $Matches.nonce -eq '0000000000000000'){throw 'P1598_BOOT_NONCE_INVALID'}
  $script:P1597Bound=$true
- return @{profile=$script:P1598Profile;kernel=$script:P1597Kernel;installer=$script:P1597Installer;packaging=$script:P1597Package;epoch=$script:P1598Epoch;profiler_dylib_sha256=$script:P1598ProfilerSha256;nonce=$Matches.nonce;scope='matched_live_banner_and_receipt_epoch_not_boot_partition_hash'}
+ return @{profile=$script:P1598Profile;trace_contract=$script:P1598TraceContract;kernel=$script:P1597Kernel;installer=$script:P1597Installer;packaging=$script:P1597Package;epoch=$script:P1598Epoch;profiler_dylib_sha256=$script:P1598ProfilerSha256;nonce=$Matches.nonce;scope='matched_live_banner_and_receipt_epoch_not_boot_partition_hash'}
 }
 function Get-P1597Uint($G,[string]$Key){
  if(!$G.ContainsKey($Key) -or [string]$G[$Key] -cnotmatch '^(?:0|[1-9][0-9]{0,19})$'){throw "P1597 GPU malformed/missing $Key"}
@@ -713,7 +737,7 @@ function Invoke-Smoke{
   if(Test-Path -LiteralPath $OutDir){throw 'P1597_OUTDIR_ALREADY_EXISTS: choose a new directory; old logs are not overwritten'}
   New-Item -ItemType Directory -Path $OutDir -ErrorAction Stop|Out-Null
  $script:sp=$null;$script:log=$null;$script:tail='';$script:lastTemp=$null
- $script:report=[ordered]@{status='INCOMPLETE';scope='read_only_p1597_ci29_short_smoke_not_rollover_or_watts';optionalMisses=@();mifReadings=@();provenance=@();irqHistory=@();extent=@();callers=@();vm=@();leaves=@();wifiCoverage='NOT_OBSERVED';temperatures=@();samples=@();before=@{};after=@{};hostWrites=0;navigation=0;readCommands=0;consoleClearBytes=0;rxChars=0;startupRxChars=0;lastRequest=$null;transportHint='NOT_CLASSIFIED'}
+ $script:report=[ordered]@{status='INCOMPLETE';trace_contract=$script:P1598TraceContract;scope='read_only_p1597_ci29_short_smoke_not_rollover_or_watts';optionalMisses=@();mifReadings=@();provenance=@();irqHistory=@();extent=@();callers=@();vm=@();leaves=@();wifiCoverage='NOT_OBSERVED';temperatures=@();samples=@();before=@{};after=@{};hostWrites=0;navigation=0;readCommands=0;consoleClearBytes=0;rxChars=0;startupRxChars=0;lastRequest=$null;transportHint='NOT_CLASSIFIED'}
  $script:report.jobAudit87='NOT_SUPPLIED'
  try{
   $audit87=Join-Path $PSScriptRoot 'P1590-JOB-AUDIT.txt'
@@ -1312,6 +1336,7 @@ if($PSBoundParameters.ContainsKey('ReplayDir')){
  if($PSBoundParameters.ContainsKey('Port') -or $PSBoundParameters.ContainsKey('OutDir') -or $PSBoundParameters.ContainsKey('Seconds') -or $DiagTrace){
   [Console]::Error.WriteLine('P1598_REPLAY_NO_LIVE_PARAMETERS');exit 2
  }
- try{Load-P1598Receipt $ReceiptPath;Invoke-P1597Replay $ReplayDir;exit 0}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 2}
+ try{Load-P1598Receipt $ReceiptPath -AllowLegacy:$AllowLegacyReceiptForReplay;Invoke-P1597Replay $ReplayDir;exit 0}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 2}
 }
+if($AllowLegacyReceiptForReplay){[Console]::Error.WriteLine('P1598_LEGACY_RECEIPT_REPLAY_ONLY');exit 2}
 try{Load-P1598Receipt $ReceiptPath;exit (Invoke-Smoke)}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 2}

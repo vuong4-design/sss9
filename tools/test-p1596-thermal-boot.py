@@ -2,6 +2,7 @@
 """Small local fixtures. Never access a phone, USERDATA, or a real installer."""
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -127,6 +128,13 @@ class TestThermalBoot(unittest.TestCase):
                 audit.prove_profiler_dylib(vol_ok, p_nowit)
 
             # Non-Mach-O must be rejected
+            with self.assertRaisesRegex(ValueError, "missing expected witness: trace_contract"):
+                audit.prove_profiler_dylib(vol_ok, p, witness=audit.P1598_V2_WITNESSES)
+            v2 = blob + b"\0".join(audit.P1598_V2_WITNESSES)
+            p.write_bytes(v2)
+            v2_vol = FakeVolume([], {audit.ROOT_PROFILER: (8, stat.S_IFREG | 0o755, v2)})
+            self.assertEqual(audit.prove_profiler_dylib(v2_vol, p, audit.P1598_V2_WITNESSES)["sha256"], hashlib.sha256(v2).hexdigest())
+
             p_raw = Path(d) / "notmacho.dylib"
             p_raw.write_bytes(b"NOT_MACHO" + b"p1598-cache:" + bytes(64))
             with self.assertRaisesRegex(ValueError, "not an arm64 Mach-O dylib"):
@@ -147,9 +155,11 @@ class TestThermalBoot(unittest.TestCase):
             prof_blob = (
                 struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6)
                 + bytes(16)
-                + b"p1598-cache: ok\0"
+                + b"\0".join(audit.P1598_V2_WITNESSES) + b"\0"
                 + b"Q" * 2048
             )
+            if os.environ.get("P1598_TEST_PROFILER"):
+                prof_blob = Path(os.environ["P1598_TEST_PROFILER"]).read_bytes()
             prof_built = p / "libhakios.profiler.dylib"
             prof_built.write_bytes(prof_blob)
             prof_in_red = red / audit.ROOT_PROFILER.lstrip("/")
@@ -184,9 +194,30 @@ class TestThermalBoot(unittest.TestCase):
             pack(boot_apfs, "redwood", red)
             pack(companion_apfs, "System", sysroot)
             self.assertEqual(verify(), (1, sha))
-            prof_meta = audit.audit_profiler_in_root(kernel_src, boot_apfs, prof_built)
+            prof_meta = audit.audit_profiler_in_root(kernel_src, boot_apfs, prof_built, audit.P1598_V2_WITNESSES)
             self.assertEqual(prof_meta["sha256"], hashlib.sha256(prof_blob).hexdigest())
             self.assertEqual(prof_meta["type"], "regular")
+            # Exercise the actual audit entrypoint and v2 receipt, not just a mocked JSON object.
+            fake_kernel, fake_boot, receipt = p / "kernel", p / "boot.img", p / "receipt.json"
+            fake_kernel.write_bytes(b"fixture kernel")
+            fake_boot.write_bytes(image(fake_kernel.read_bytes(), boot_apfs.read_bytes(), epoch=1797771187))
+            args = [sys.executable, str(HERE / "p1596-thermal-boot-audit.py"), str(kernel_src),
+                    str(fake_kernel), str(boot_apfs), str(fake_boot), str(receipt), "1"*40,
+                    "--system-companion", str(companion_apfs), "--linked-metal", str(linked),
+                    "--profile", audit.P1598_FOLLOWUP_PROFILE]
+            bad = subprocess.run(args, capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("requires profiler dylib audit", bad.stderr)
+            self.assertFalse(receipt.exists())
+            good = subprocess.run(args + ["--profiler-dylib", str(prof_built)], capture_output=True, text=True)
+            self.assertEqual(good.returncode, 0, good.stderr)
+            locked = json.loads(receipt.read_text(encoding="utf8"))
+            self.assertEqual((locked["profile"], locked["trace_contract"], locked["boot_epoch"]),
+                             (audit.P1598_FOLLOWUP_PROFILE, 2, 1797771187))
+            self.assertEqual(locked["profiler_dylib_sha256"], hashlib.sha256(prof_blob).hexdigest())
+            self.assertEqual(locked["boot_write_target"], "BOOT")
+            self.assertFalse(locked["userdata_format_payload"])
+            self.assertFalse(locked["companion_system_packaged"])
             # Symlinking profiler dylib in BOOT ramdisk must fail
             prof_in_red.unlink()
             prof_in_red.symlink_to("/usr/local/redwood/lib/libhakios.profiler.dylib")

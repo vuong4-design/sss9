@@ -1,42 +1,49 @@
-# P1598 Userland 2C Poster Trace: BOOT only, reuse #26 SYSTEM and existing USERDATA
+# P1598 Userland 2C follow-up (trace contract 2)
 
-This build pairs `s9/p1598-poster-trace-2c` (branched directly from P1597 `3b5bf64`) with the
-exact **diagnostics OFF + bundled SSH OFF** standalone BOOT-only profile, reusing the
-already installed **#26 SYSTEM** (`metal2vulkan-720ef1ce9ae2-c22927fe6fb4edb4`) and
-existing warm `USERDATA`.
+This opt-in build adds observation only on iOS 16.5 (20F66). The same P1597
+power policy, thermal/charge/GPU guards, boot arguments, #26 SYSTEM/Metal
+runtime and USERDATA are retained. Direction 2A, MFC, PSCI and VFS are not
+touched. Crash diagnostics and bundled SSH stay off.
 
-## Scope (strictly narrowed Userland 2C only)
-1. **Triggering activity (`SpringBoard` -> `PRSService` -> `PosterBoard PRSServer`)**:
-   - ObjC swizzling only (zero `__TEXT` patching), fail-closed against iOS 16.5 (`20F66`)
-     Mach-O `LC_UUID`s and exact ObjC method type encodings.
-   - Slide-normalized return address classification on `SBPosterBoardUpdateManager`
-     (`XPC_ACTIVITY_CHECK_IN` vs `XPC_ACTIVITY_RUN` vs `APP_CHANGE` vs `UNKNOWN_CALLSITE`).
-   - Async token propagation across `performAfterFirstUnlockSinceBootUsingBlock:` and
-     XPC completion blocks via ARC block wrappers (never relying on TLS across async queues).
-   - `BSServiceConnection currentContext` `remoteProcess` observation on `PRSServer`, with
-     strictly conservative offline pairing (`CANDIDATE_MATCH` with `proven_same_request: false`,
-     `AMBIGUOUS_OVERLAP`, `UNKNOWN_SENDER`).
-2. **Cache decision & 5-milestone `PBFPosterSnapshotter` lifecycle (`PosterBoard`)**:
-   - Zero extra file/image reads; observes only original calls and getters.
-   - Strict separation of cache buckets (`CACHE_DISABLED_BY_REQUEST`,
-     `EXISTS_YES_NOT_PROVEN_USED` vs `EXISTS_YES_REUSED`, `REACHABILITY_FALSE` vs
-     `UNKNOWN_NO_FETCH`, `IMAGE_FETCH_FAILED`, `RESERVATION_ERR`).
-   - Strict 5-milestone Snapshotter tracking (`BOOTUP_DECISION`, `EXTENSION_LAUNCH_REQUESTED`,
-     `SCENE_OBSERVED`, `RENDER_CALLBACK_RETURNED`, `CACHE_WRITE_RESULT`, `SNAP_FINISHED`).
-3. **Unchanged / Excluded**:
-   - Zero kernel changes (kernel IPC ring expansion deferred; VFS untouched; P1597 Mali idle-gating,
-     thermal, MIF, charger, and guards unchanged).
-   - Zero Direction 2A (`mfc_decoder.c`) changes; `backboardd` (`libhakios.dylib`) unchanged.
-   - Zero `boot-args` changes (exact locked 280-byte `c68=1` profile).
-   - CI audits `/redwood/lib/libhakios.profiler.dylib` inside BOOT `root.apfs` directly
-     (`regular` file, ARM64 `MH_DYLIB`, `p1598-cache:` witness, exact SHA-256) and writes
-     `boot_epoch` + `profiler_dylib_sha256` into `P1598-POSTER-TRACE-2C-BOOT-ONLY.json`.
+- Source: `s9/p1598-poster-trace-2c-followup`; installer:
+  `fix/s9-p1598-poster-trace-2c-followup-installer`.
+- Fewer repeated freshness rows: synchronous datastore calls emit one counters
+  summary. Log ceilings remain 128 per burst and 1024 per process, with reserve
+  for control returns and finish entry/return. Coverage is still partial when
+  rows are missing or capped; never infer absence from missing rows.
+- Source IDs are local to a process/boot. A server→datastore scope is emitted
+  only inside the original synchronous receiver. A request gets an enqueue ID
+  only for the identical request object inside that synchronous wrapper.
+  An exact-class, weak-lifetime builder return can link that request to a
+  snapshot generation. Unknown/ambiguous/capacity cases have no claimed edge.
+  A non-null builder return and the return of the enqueue wrapper do not
+  prove a queue commit, cache reuse or rendering. No cross-process request ID
+  is invented; XPC matching remains a candidate.
+- Finish entry/return use the same per-call ID and stable snapshot generation
+  across nesting. Return is not completion of downstream asynchronous work.
 
-## Flash & Collection Checklist
-- Flash `scion-starlte-p1598-poster-trace-2c-boot-only.img` to **BOOT only** in TWRP.
-  Do **not** flash SYSTEM/RECOVERY or wipe/format USERDATA.
-- Run the receipt-driven host collector:
-  ```powershell
-  .\s9-p1598-2c-smoke.ps1 -ReceiptPath .\P1598-POSTER-TRACE-2C-BOOT-ONLY.json -Port COM125
-  ```
-- Inspect `p1598-poster-trace.json` and `p1598-raw.txt` alongside `serial.log` and `report.json`.
+## Release and use
+
+Before use, obtain **the successful matching BOOT-only** artifact from CI and
+its Host Evidence. Check the image SHA-256 against `SHA256SUMS` and confirm
+the receipt `P1598-POSTER-TRACE-2C-BOOT-ONLY.json` declares
+`trace_contract: 2`, the follow-up profile, and the matching commits.
+Only the `scion-starlte-p1598-poster-trace-2c-followup-boot-only.img` belongs
+in **BOOT** on starlte. Do not flash SYSTEM/RECOVERY or wipe/format USERDATA.
+
+Prefer a passive PuTTY log for the early boot and 340–390 s workloads, without
+sending any commands. This is not a guarded collector PASS. Do not repeat boots
+or attempt active collection when the device is hot. For a separate guarded
+capture when appropriate, the new collector requires the new receipt, one
+exact launchd boot banner and a valid nonce. It stops on the existing thermal
+guards. The old kit/receipt is not accepted for live collection.
+
+```powershell
+powershell -NoProfile -File .\s9-p1598-2c-smoke.ps1 -Port COM125 -Seconds 650 -ReceiptPath .\P1598-POSTER-TRACE-2C-BOOT-ONLY.json -OutDir .\logs\p1598-followup-A
+```
+
+Release COM125 before changing capture programs; do not paste or merge another
+boot banner into a log. An existing passive log can be decoded offline by
+`node .\p1598-poster-trace-parse.mjs .\putty.log .\trace-review`
+without connecting any device. Send the unmodified `serial.log` or
+`putty.log`, new receipt, and `charger-protect.json` if the collector wrote it.
