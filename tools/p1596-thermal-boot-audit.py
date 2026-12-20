@@ -17,6 +17,8 @@ BASE_INSTALLER = "90106cd7aaa2b63ee2fb1f65f0e5b53bf803dcaa"
 RUNTIME = "metal2vulkan-720ef1ce9ae2-c22927fe6fb4edb4"
 ROOT_RUNTIME = "/lib/libmetal2vulkan.dylib"
 SYSTEM_RUNTIME = "/usr/local/redwood" + ROOT_RUNTIME
+ROOT_PROFILER = "/lib/libhakios.profiler.dylib"
+PROFILER_WITNESS = b"p1598-cache:"
 # #26 telemetry: payload command line after the two loader fields, NOT the
 # loader-added debug, rd, ufs_shared_pa or hakios_kver prefix.
 LOCKED_ARGS = (
@@ -81,8 +83,9 @@ def audit_boot(boot, kernel, root):
                 require(hashlib.sha256(view).hexdigest() == digest(file),
                         "BOOT payload does not contain the audited " + name.decode())
         a, b = out[b"cmdline"]
-        m = re.fullmatch(rb"loader_return_after=0 epoch=[0-9]+ (.*)\0", data[a:b])
-        require(m and m[1].decode("ascii") == LOCKED_ARGS, "BOOT arguments differ from #26")
+        m = re.fullmatch(rb"loader_return_after=0 epoch=([0-9]+) (.*)\0", data[a:b])
+        require(m and m[2].decode("ascii") == LOCKED_ARGS, "BOOT arguments differ from #26")
+        return int(m[1])
 
 
 def job_labels(volume):
@@ -112,6 +115,34 @@ def require_link(volume, name, expected):
     inode = volume.inode(link[0])
     require(stat.S_ISLNK(inode.mode) and inode.symlink_target_bytes() == expected.encode(),
             "unexpected symlink target: " + name)
+
+
+def prove_profiler_dylib(volume, profiler_dylib, witness=PROFILER_WITNESS):
+    data = profiler_dylib.read_bytes()
+    require(
+        len(data) >= 32
+        and struct.unpack_from("<IIII", data)[:2] == (0xFEEDFACF, 0x0100000C)
+        and struct.unpack_from("<I", data, 12)[0] == 6,
+        "built profiler dylib is not an arm64 Mach-O dylib",
+    )
+    if witness:
+        require(witness in data, "built profiler dylib missing expected witness")
+    sha = hashlib.sha256(data).hexdigest()
+    entry = volume.lookup(ROOT_PROFILER)
+    require(entry is not None and entry[1] == 8, "missing regular profiler dylib in BOOT ramdisk: " + ROOT_PROFILER)
+    inode = volume.inode(entry[0])
+    require(stat.S_ISREG(inode.mode), "BOOT ramdisk profiler dylib is not a regular file")
+    ramdisk_bytes = inode.contents()
+    require(
+        hashlib.sha256(ramdisk_bytes).hexdigest() == sha,
+        "BOOT ramdisk profiler dylib bytes differ from built dylib",
+    )
+    return {
+        "path": "/redwood" + ROOT_PROFILER,
+        "type": "regular",
+        "size": len(data),
+        "sha256": sha,
+    }
 
 
 def prove_runtime(system, linked_dir):
@@ -161,6 +192,17 @@ def audit_root(src, root, system, linked_dir):
         companion.close()
 
 
+def audit_profiler_in_root(src, root, profiler_dylib, witness=PROFILER_WITNESS):
+    sys.path.insert(0, str(src / "tools/apfs"))
+    from apfs import Container, pick_volume
+    apfs = Container(str(root))
+    try:
+        vol = pick_volume(apfs, "redwood")
+        return prove_profiler_dylib(vol, profiler_dylib, witness=witness)
+    finally:
+        apfs.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel_src", type=Path)
@@ -171,6 +213,7 @@ def main():
     parser.add_argument("installer_sha")
     parser.add_argument("--system-companion", required=True, type=Path)
     parser.add_argument("--linked-metal", required=True, type=Path)
+    parser.add_argument("--profiler-dylib", type=Path, default=None)
     parser.add_argument("--kernel-sha", default=KERNEL_SHA)
     parser.add_argument("--profile", default="P1596_THERMAL_BOOT_ONLY")
     args = parser.parse_args()
@@ -178,7 +221,10 @@ def main():
         require(re.fullmatch("[0-9a-f]{40}", args.installer_sha), "installer SHA malformed")
         require(re.fullmatch("[0-9a-f]{40}", args.kernel_sha), "kernel SHA malformed")
         jobs, runtime_sha = audit_root(args.kernel_src, args.root, args.system_companion, args.linked_metal)
-        audit_boot(args.boot, args.kernel, args.root)
+        profiler_meta = None
+        if args.profiler_dylib is not None:
+            profiler_meta = audit_profiler_in_root(args.kernel_src, args.root, args.profiler_dylib)
+        boot_epoch = audit_boot(args.boot, args.kernel, args.root)
         receipt = dict(version=1, profile=args.profile, device="starlte",
                        reference_ci=50508572341, reference_installer=BASE_INSTALLER,
                        kernel_commit=args.kernel_sha, packaging_commit=PACKAGING_SHA,
@@ -186,16 +232,23 @@ def main():
                        boot_write_target="BOOT", installer_zip=False,
                        existing_system_required=True, userdata_format_payload=False,
                        crash_diagnostics=False, bundled_ssh=False,
-                       root_jobs_checked=jobs, boot_args=LOCKED_ARGS,
+                       root_jobs_checked=jobs, boot_epoch=boot_epoch, boot_args=LOCKED_ARGS,
                        runtime_boot_symlink=SYSTEM_RUNTIME,
                        companion_system_runtime_sha256=runtime_sha,
                        companion_system_packaged=False,
                        scope="verified_host_boot_jobs_and_runtime_link_on_ci_companion_not_installed_device_system",
                        boot_sha256=digest(args.boot), root_sha256=digest(args.root),
                        kernel_sha256=digest(args.kernel))
+        if profiler_meta is not None:
+            receipt["profiler_dylib_path"] = profiler_meta["path"]
+            receipt["profiler_dylib_type"] = profiler_meta["type"]
+            receipt["profiler_dylib_size"] = profiler_meta["size"]
+            receipt["profiler_dylib_sha256"] = profiler_meta["sha256"]
         args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf8")
-        print(f"PASS P1596 BOOT-only payload: kernel, root, {jobs} Redwood jobs, locked boot args")
+        print(f"PASS P1596 BOOT-only payload: kernel, root, {jobs} Redwood jobs, epoch={boot_epoch}, locked boot args")
         print(f"PASS P1596 Metal BOOT symlink and CI companion SYSTEM bytes: {RUNTIME} sha256={runtime_sha}; SYSTEM is not packaged")
+        if profiler_meta is not None:
+            print(f"PASS P1598 BOOT ramdisk profiler dylib: {profiler_meta['path']} type={profiler_meta['type']} size={profiler_meta['size']} sha256={profiler_meta['sha256']}")
     except (ValueError, OSError, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"thermal BOOT audit: {exc}\n")
 

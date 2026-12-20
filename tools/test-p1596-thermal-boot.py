@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import plistlib
 import shutil
+import stat
 import struct
 import subprocess
 import tempfile
@@ -23,25 +24,33 @@ def item(name, data):
     return struct.pack("<16sII", name, len(data), 0) + data + b"\0" * (-len(data) % 16)
 
 
-def image(kernel, root, args=audit.LOCKED_ARGS, *, extra=b"", repeat=False):
+def image(kernel, root, args=audit.LOCKED_ARGS, *, extra=b"", repeat=False, epoch=0):
     body = (item(b"loader.efi", b"fake loader") + item(b"kernel", kernel) +
-            item(b"ramdisk", root) + item(b"cmdline", ("loader_return_after=0 epoch=0 " +
+            item(b"ramdisk", root) + item(b"cmdline", (f"loader_return_after=0 epoch={epoch} " +
                  args).encode("ascii") + b"\0") + extra + b"\0" * 24)
     payload = b"XNUP" + struct.pack("<I", len(body)) + body
     return b"ANDROID!" + bytes(2048) + payload * (2 if repeat else 1)
 
 
 class FakeVolume:
-    def __init__(self, jobs):
+    def __init__(self, jobs, files=None):
         self.jobs = jobs
+        self.files = files or {}
 
     def lookup(self, path):
-        return (2, 4) if path == "/LaunchDaemons" else None
+        if path == "/LaunchDaemons":
+            return (2, 4)
+        if path in self.files:
+            return (1000, self.files[path][0])
+        return None
 
     def dir_entries(self, fid):
         return [(j[0], i, j[2]) for i, j in enumerate(self.jobs)]
 
     def inode(self, fid):
+        if fid == 1000:
+            entry_type, mode, data = next(iter(self.files.values()))
+            return SimpleNamespace(mode=mode, contents=lambda: data)
         return SimpleNamespace(contents=lambda: plistlib.dumps(self.jobs[fid][1]))
 
 
@@ -52,8 +61,8 @@ class TestThermalBoot(unittest.TestCase):
             k.write_bytes(b"the exact kernel")
             root.write_bytes(b"the audited Redwood ramdisk")
             inp = (k.read_bytes(), root.read_bytes())
-            boot.write_bytes(image(*inp))
-            audit.audit_boot(boot, k, root)
+            boot.write_bytes(image(*inp, epoch=1797991234))
+            self.assertEqual(audit.audit_boot(boot, k, root), 1797991234)
             variants = (
                 image(b"other", inp[1]),
                 image(inp[0], b"other"),
@@ -85,6 +94,44 @@ class TestThermalBoot(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit.job_labels(FakeVolume([good, bad]))
 
+    def test_profiler_dylib_audit_unit(self):
+        with tempfile.TemporaryDirectory(prefix="profiler-dylib-unit-") as d:
+            p = Path(d) / "libhakios.profiler.dylib"
+            blob = (
+                struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6)
+                + bytes(16)
+                + b"p1598-cache: op=fulfilled\0"
+                + b"P" * 1024
+            )
+            p.write_bytes(blob)
+            sha = hashlib.sha256(blob).hexdigest()
+
+            vol_ok = FakeVolume([], {audit.ROOT_PROFILER: (8, stat.S_IFREG | 0o755, blob)})
+            meta = audit.prove_profiler_dylib(vol_ok, p)
+            self.assertEqual(meta, {"path": "/redwood/lib/libhakios.profiler.dylib", "type": "regular", "size": len(blob), "sha256": sha})
+
+            # Symlink must be rejected
+            vol_sym = FakeVolume([], {audit.ROOT_PROFILER: (10, stat.S_IFLNK | 0o777, b"/usr/local/redwood/lib/libhakios.profiler.dylib")})
+            with self.assertRaisesRegex(ValueError, "missing regular profiler dylib"):
+                audit.prove_profiler_dylib(vol_sym, p)
+
+            # Mutated byte in ramdisk must be rejected
+            vol_bad = FakeVolume([], {audit.ROOT_PROFILER: (8, stat.S_IFREG | 0o755, blob[:-1] + b"X")})
+            with self.assertRaisesRegex(ValueError, "bytes differ"):
+                audit.prove_profiler_dylib(vol_bad, p)
+
+            # Missing witness must be rejected
+            p_nowit = Path(d) / "nowit.dylib"
+            p_nowit.write_bytes(struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6) + bytes(64))
+            with self.assertRaisesRegex(ValueError, "missing expected witness"):
+                audit.prove_profiler_dylib(vol_ok, p_nowit)
+
+            # Non-Mach-O must be rejected
+            p_raw = Path(d) / "notmacho.dylib"
+            p_raw.write_bytes(b"NOT_MACHO" + b"p1598-cache:" + bytes(64))
+            with self.assertRaisesRegex(ValueError, "not an arm64 Mach-O dylib"):
+                audit.prove_profiler_dylib(vol_ok, p_raw)
+
     @unittest.skipUnless(os.environ.get("P1596_TEST_KERNEL"), "needs pinned APFS builder and reader")
     def test_exact_split_layout_and_runtime_bytes_in_real_compressed_apfs(self):
         kernel_src = Path(os.environ["P1596_TEST_KERNEL"]).resolve()
@@ -97,6 +144,16 @@ class TestThermalBoot(unittest.TestCase):
             red_link = red / audit.ROOT_RUNTIME.lstrip("/")
             red_link.parent.mkdir()
             red_link.symlink_to(audit.SYSTEM_RUNTIME)
+            prof_blob = (
+                struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6)
+                + bytes(16)
+                + b"p1598-cache: ok\0"
+                + b"Q" * 2048
+            )
+            prof_built = p / "libhakios.profiler.dylib"
+            prof_built.write_bytes(prof_blob)
+            prof_in_red = red / audit.ROOT_PROFILER.lstrip("/")
+            prof_in_red.write_bytes(prof_blob)
             launch = sysroot / "System/Library/LaunchDaemons"
             launch.parent.mkdir(parents=True)
             launch.symlink_to("/redwood/LaunchDaemons")
@@ -127,6 +184,22 @@ class TestThermalBoot(unittest.TestCase):
             pack(boot_apfs, "redwood", red)
             pack(companion_apfs, "System", sysroot)
             self.assertEqual(verify(), (1, sha))
+            prof_meta = audit.audit_profiler_in_root(kernel_src, boot_apfs, prof_built)
+            self.assertEqual(prof_meta["sha256"], hashlib.sha256(prof_blob).hexdigest())
+            self.assertEqual(prof_meta["type"], "regular")
+            # Symlinking profiler dylib in BOOT ramdisk must fail
+            prof_in_red.unlink()
+            prof_in_red.symlink_to("/usr/local/redwood/lib/libhakios.profiler.dylib")
+            pack(boot_apfs, "redwood", red)
+            with self.assertRaisesRegex(ValueError, "missing regular profiler dylib"):
+                audit.audit_profiler_in_root(kernel_src, boot_apfs, prof_built)
+            prof_in_red.unlink()
+            prof_in_red.write_bytes(prof_blob[:-1] + b"Z")
+            pack(boot_apfs, "redwood", red)
+            with self.assertRaisesRegex(ValueError, "bytes differ"):
+                audit.audit_profiler_in_root(kernel_src, boot_apfs, prof_built)
+            prof_in_red.write_bytes(prof_blob)
+            pack(boot_apfs, "redwood", red)
             # Preserve the correct embedded runtime string, but mutate a byte.
             # This must not pass, irrespective of the build-ID string.
             paired.write_bytes(blob[:-1] + b"X")
