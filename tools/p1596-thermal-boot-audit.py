@@ -171,14 +171,17 @@ def main():
     parser.add_argument("installer_sha")
     parser.add_argument("--system-companion", required=True, type=Path)
     parser.add_argument("--linked-metal", required=True, type=Path)
+    parser.add_argument("--kernel-sha", default=KERNEL_SHA)
+    parser.add_argument("--profile", default="P1596_THERMAL_BOOT_ONLY")
     args = parser.parse_args()
     try:
         require(re.fullmatch("[0-9a-f]{40}", args.installer_sha), "installer SHA malformed")
+        require(re.fullmatch("[0-9a-f]{40}", args.kernel_sha), "kernel SHA malformed")
         jobs, runtime_sha = audit_root(args.kernel_src, args.root, args.system_companion, args.linked_metal)
         audit_boot(args.boot, args.kernel, args.root)
-        receipt = dict(version=1, profile="P1596_THERMAL_BOOT_ONLY", device="starlte",
+        receipt = dict(version=1, profile=args.profile, device="starlte",
                        reference_ci=50508572341, reference_installer=BASE_INSTALLER,
-                       kernel_commit=KERNEL_SHA, packaging_commit=PACKAGING_SHA,
+                       kernel_commit=args.kernel_sha, packaging_commit=PACKAGING_SHA,
                        installer_commit=args.installer_sha, runtime=RUNTIME,
                        boot_write_target="BOOT", installer_zip=False,
                        existing_system_required=True, userdata_format_payload=False,
