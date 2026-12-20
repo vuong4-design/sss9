@@ -19,6 +19,8 @@ ROOT_RUNTIME = "/lib/libmetal2vulkan.dylib"
 SYSTEM_RUNTIME = "/usr/local/redwood" + ROOT_RUNTIME
 ROOT_PROFILER = "/lib/libhakios.profiler.dylib"
 PROFILER_WITNESS = b"p1598-cache:"
+ROOT_SB = "/lib/libhakios.sb.dylib"
+SB_WITNESS = b"p1599-poster-prewarm:"
 # #26 telemetry: payload command line after the two loader fields, NOT the
 # loader-added debug, rd, ufs_shared_pa or hakios_kver prefix.
 LOCKED_ARGS = (
@@ -117,32 +119,40 @@ def require_link(volume, name, expected):
             "unexpected symlink target: " + name)
 
 
-def prove_profiler_dylib(volume, profiler_dylib, witness=PROFILER_WITNESS):
-    data = profiler_dylib.read_bytes()
+def prove_regular_dylib(volume, built_dylib, root_path, label, witness):
+    data = built_dylib.read_bytes()
     require(
         len(data) >= 32
         and struct.unpack_from("<IIII", data)[:2] == (0xFEEDFACF, 0x0100000C)
         and struct.unpack_from("<I", data, 12)[0] == 6,
-        "built profiler dylib is not an arm64 Mach-O dylib",
+        f"built {label} dylib is not an arm64 Mach-O dylib",
     )
     if witness:
-        require(witness in data, "built profiler dylib missing expected witness")
+        require(witness in data, f"built {label} dylib missing expected witness")
     sha = hashlib.sha256(data).hexdigest()
-    entry = volume.lookup(ROOT_PROFILER)
-    require(entry is not None and entry[1] == 8, "missing regular profiler dylib in BOOT ramdisk: " + ROOT_PROFILER)
+    entry = volume.lookup(root_path)
+    require(entry is not None and entry[1] == 8, f"missing regular {label} dylib in BOOT ramdisk: " + root_path)
     inode = volume.inode(entry[0])
-    require(stat.S_ISREG(inode.mode), "BOOT ramdisk profiler dylib is not a regular file")
+    require(stat.S_ISREG(inode.mode), f"BOOT ramdisk {label} dylib is not a regular file")
     ramdisk_bytes = inode.contents()
     require(
         hashlib.sha256(ramdisk_bytes).hexdigest() == sha,
-        "BOOT ramdisk profiler dylib bytes differ from built dylib",
+        f"BOOT ramdisk {label} dylib bytes differ from built dylib",
     )
     return {
-        "path": "/redwood" + ROOT_PROFILER,
+        "path": "/redwood" + root_path,
         "type": "regular",
         "size": len(data),
         "sha256": sha,
     }
+
+
+def prove_profiler_dylib(volume, profiler_dylib, witness=PROFILER_WITNESS):
+    return prove_regular_dylib(volume, profiler_dylib, ROOT_PROFILER, "profiler", witness)
+
+
+def prove_sb_dylib(volume, sb_dylib, witness=SB_WITNESS):
+    return prove_regular_dylib(volume, sb_dylib, ROOT_SB, "SpringBoard", witness)
 
 
 def prove_runtime(system, linked_dir):
@@ -203,6 +213,17 @@ def audit_profiler_in_root(src, root, profiler_dylib, witness=PROFILER_WITNESS):
         apfs.close()
 
 
+def audit_sb_in_root(src, root, sb_dylib, witness=SB_WITNESS):
+    sys.path.insert(0, str(src / "tools/apfs"))
+    from apfs import Container, pick_volume
+    apfs = Container(str(root))
+    try:
+        vol = pick_volume(apfs, "redwood")
+        return prove_sb_dylib(vol, sb_dylib, witness=witness)
+    finally:
+        apfs.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel_src", type=Path)
@@ -214,6 +235,7 @@ def main():
     parser.add_argument("--system-companion", required=True, type=Path)
     parser.add_argument("--linked-metal", required=True, type=Path)
     parser.add_argument("--profiler-dylib", type=Path, default=None)
+    parser.add_argument("--sb-dylib", type=Path, default=None)
     parser.add_argument("--kernel-sha", default=KERNEL_SHA)
     parser.add_argument("--profile", default="P1596_THERMAL_BOOT_ONLY")
     args = parser.parse_args()
@@ -224,6 +246,9 @@ def main():
         profiler_meta = None
         if args.profiler_dylib is not None:
             profiler_meta = audit_profiler_in_root(args.kernel_src, args.root, args.profiler_dylib)
+        sb_meta = None
+        if args.sb_dylib is not None:
+            sb_meta = audit_sb_in_root(args.kernel_src, args.root, args.sb_dylib)
         boot_epoch = audit_boot(args.boot, args.kernel, args.root)
         receipt = dict(version=1, profile=args.profile, device="starlte",
                        reference_ci=50508572341, reference_installer=BASE_INSTALLER,
@@ -244,11 +269,18 @@ def main():
             receipt["profiler_dylib_type"] = profiler_meta["type"]
             receipt["profiler_dylib_size"] = profiler_meta["size"]
             receipt["profiler_dylib_sha256"] = profiler_meta["sha256"]
+        if sb_meta is not None:
+            receipt["sb_dylib_path"] = sb_meta["path"]
+            receipt["sb_dylib_type"] = sb_meta["type"]
+            receipt["sb_dylib_size"] = sb_meta["size"]
+            receipt["sb_dylib_sha256"] = sb_meta["sha256"]
         args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf8")
         print(f"PASS P1596 BOOT-only payload: kernel, root, {jobs} Redwood jobs, epoch={boot_epoch}, locked boot args")
         print(f"PASS P1596 Metal BOOT symlink and CI companion SYSTEM bytes: {RUNTIME} sha256={runtime_sha}; SYSTEM is not packaged")
         if profiler_meta is not None:
             print(f"PASS P1598 BOOT ramdisk profiler dylib: {profiler_meta['path']} type={profiler_meta['type']} size={profiler_meta['size']} sha256={profiler_meta['sha256']}")
+        if sb_meta is not None:
+            print(f"PASS P1599 BOOT ramdisk SpringBoard dylib: {sb_meta['path']} type={sb_meta['type']} size={sb_meta['size']} sha256={sb_meta['sha256']}")
     except (ValueError, OSError, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"thermal BOOT audit: {exc}\n")
 

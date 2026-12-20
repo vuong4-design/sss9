@@ -132,6 +132,40 @@ class TestThermalBoot(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not an arm64 Mach-O dylib"):
                 audit.prove_profiler_dylib(vol_ok, p_raw)
 
+    def test_sb_dylib_audit_unit(self):
+        with tempfile.TemporaryDirectory(prefix="sb-dylib-unit-") as d:
+            p = Path(d) / "libhakios.sb.dylib"
+            blob = (
+                struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6)
+                + bytes(16)
+                + b"p1599-poster-prewarm: hook active\0"
+                + b"S" * 1024
+            )
+            p.write_bytes(blob)
+            sha = hashlib.sha256(blob).hexdigest()
+
+            vol_ok = FakeVolume([], {audit.ROOT_SB: (8, stat.S_IFREG | 0o755, blob)})
+            meta = audit.prove_sb_dylib(vol_ok, p)
+            self.assertEqual(meta, {"path": "/redwood/lib/libhakios.sb.dylib", "type": "regular", "size": len(blob), "sha256": sha})
+
+            vol_sym = FakeVolume([], {audit.ROOT_SB: (10, stat.S_IFLNK | 0o777, b"/usr/local/redwood/lib/libhakios.sb.dylib")})
+            with self.assertRaisesRegex(ValueError, "missing regular SpringBoard dylib"):
+                audit.prove_sb_dylib(vol_sym, p)
+
+            vol_bad = FakeVolume([], {audit.ROOT_SB: (8, stat.S_IFREG | 0o755, blob[:-1] + b"X")})
+            with self.assertRaisesRegex(ValueError, "bytes differ"):
+                audit.prove_sb_dylib(vol_bad, p)
+
+            p_nowit = Path(d) / "nowit.dylib"
+            p_nowit.write_bytes(struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6) + bytes(64))
+            with self.assertRaisesRegex(ValueError, "missing expected witness"):
+                audit.prove_sb_dylib(vol_ok, p_nowit)
+
+            p_raw = Path(d) / "notmacho.dylib"
+            p_raw.write_bytes(b"NOT_MACHO" + b"p1599-poster-prewarm:" + bytes(64))
+            with self.assertRaisesRegex(ValueError, "not an arm64 Mach-O dylib"):
+                audit.prove_sb_dylib(vol_ok, p_raw)
+
     @unittest.skipUnless(os.environ.get("P1596_TEST_KERNEL"), "needs pinned APFS builder and reader")
     def test_exact_split_layout_and_runtime_bytes_in_real_compressed_apfs(self):
         kernel_src = Path(os.environ["P1596_TEST_KERNEL"]).resolve()
@@ -154,6 +188,16 @@ class TestThermalBoot(unittest.TestCase):
             prof_built.write_bytes(prof_blob)
             prof_in_red = red / audit.ROOT_PROFILER.lstrip("/")
             prof_in_red.write_bytes(prof_blob)
+            sb_blob = (
+                struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6)
+                + bytes(16)
+                + b"p1599-poster-prewarm: ok\0"
+                + b"S" * 2048
+            )
+            sb_built = p / "libhakios.sb.dylib"
+            sb_built.write_bytes(sb_blob)
+            sb_in_red = red / audit.ROOT_SB.lstrip("/")
+            sb_in_red.write_bytes(sb_blob)
             launch = sysroot / "System/Library/LaunchDaemons"
             launch.parent.mkdir(parents=True)
             launch.symlink_to("/redwood/LaunchDaemons")
@@ -199,6 +243,21 @@ class TestThermalBoot(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "bytes differ"):
                 audit.audit_profiler_in_root(kernel_src, boot_apfs, prof_built)
             prof_in_red.write_bytes(prof_blob)
+            pack(boot_apfs, "redwood", red)
+            sb_meta = audit.audit_sb_in_root(kernel_src, boot_apfs, sb_built)
+            self.assertEqual(sb_meta["sha256"], hashlib.sha256(sb_blob).hexdigest())
+            self.assertEqual(sb_meta["type"], "regular")
+            sb_in_red.unlink()
+            sb_in_red.symlink_to("/usr/local/redwood/lib/libhakios.sb.dylib")
+            pack(boot_apfs, "redwood", red)
+            with self.assertRaisesRegex(ValueError, "missing regular SpringBoard dylib"):
+                audit.audit_sb_in_root(kernel_src, boot_apfs, sb_built)
+            sb_in_red.unlink()
+            sb_in_red.write_bytes(sb_blob[:-1] + b"Z")
+            pack(boot_apfs, "redwood", red)
+            with self.assertRaisesRegex(ValueError, "bytes differ"):
+                audit.audit_sb_in_root(kernel_src, boot_apfs, sb_built)
+            sb_in_red.write_bytes(sb_blob)
             pack(boot_apfs, "redwood", red)
             # Preserve the correct embedded runtime string, but mutate a byte.
             # This must not pass, irrespective of the build-ID string.
