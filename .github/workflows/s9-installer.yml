@@ -126,11 +126,11 @@ jobs:
           # P1596-DIAG: fail fast on a different boot profile or installer
           # branch. No safety changes and no new boot-time experiment flags.
           case "$GITHUB_REF_NAME:$KERNEL_REF" in
-            fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:s9/p1596-pride-typed-storage|fix/s9-p1596-thermal-control-installer:s9/p1596-pride-typed-storage|fix/s9-p1597-gpu-idle-installer:s9/p1597-gpu-idle|fix/s9-p1598-poster-trace-2c-installer:s9/p1598-poster-trace-2c|fix/s9-p1599-poster-prewarm-sleep-installer:s9/p1599-poster-prewarm-sleep) ;;
-            fix/s9-p1596-diag-installer:*|fix/s9-p1596-pride-resource-installer:*|fix/s9-p1596-pride-mif-shadow-installer:*|*:s9/p1596-diag|*:s9/p1596-pride-resource-diag|*:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:*|fix/s9-p1596-thermal-control-installer:*|*:s9/p1596-pride-typed-storage|fix/s9-p1597-gpu-idle-installer:*|*:s9/p1597-gpu-idle|fix/s9-p1598-poster-trace-2c-installer:*|*:s9/p1598-poster-trace-2c|fix/s9-p1599-poster-prewarm-sleep-installer:*|*:s9/p1599-poster-prewarm-sleep)
+            fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:s9/p1596-pride-typed-storage|fix/s9-p1596-thermal-control-installer:s9/p1596-pride-typed-storage|fix/s9-p1597-gpu-idle-installer:s9/p1597-gpu-idle|fix/s9-p1598-poster-trace-2c-installer:s9/p1598-poster-trace-2c|fix/s9-p1599-poster-prewarm-sleep-installer:s9/p1599-poster-prewarm-sleep|fix/s9-p1600-poster-freshness-installer:s9/p1600-poster-freshness) ;;
+            fix/s9-p1596-diag-installer:*|fix/s9-p1596-pride-resource-installer:*|fix/s9-p1596-pride-mif-shadow-installer:*|*:s9/p1596-diag|*:s9/p1596-pride-resource-diag|*:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:*|fix/s9-p1596-thermal-control-installer:*|*:s9/p1596-pride-typed-storage|fix/s9-p1597-gpu-idle-installer:*|*:s9/p1597-gpu-idle|fix/s9-p1598-poster-trace-2c-installer:*|*:s9/p1598-poster-trace-2c|fix/s9-p1599-poster-prewarm-sleep-installer:*|*:s9/p1599-poster-prewarm-sleep|fix/s9-p1600-poster-freshness-installer:*|*:s9/p1600-poster-freshness)
               echo '::error::P1596-DIAG requires the exact matching source and installer refs'; exit 1 ;;
           esac
-          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ] || [ "$KERNEL_REF" = 's9/p1596-pride-typed-storage' ] || [ "$KERNEL_REF" = 's9/p1597-gpu-idle' ] || [ "$KERNEL_REF" = 's9/p1598-poster-trace-2c' ] || [ "$KERNEL_REF" = 's9/p1599-poster-prewarm-sleep' ]; then
+          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ] || [ "$KERNEL_REF" = 's9/p1596-pride-typed-storage' ] || [ "$KERNEL_REF" = 's9/p1597-gpu-idle' ] || [ "$KERNEL_REF" = 's9/p1598-poster-trace-2c' ] || [ "$KERNEL_REF" = 's9/p1599-poster-prewarm-sleep' ] || [ "$KERNEL_REF" = 's9/p1600-poster-freshness' ]; then
             expected='hi=2 panel=1 p122=1 p12_gpu_boot_auto=1 mali_gov=1 mali_gov_frame=450 mali_probe=1 p3power=1 max77705_fg_s=10 p1273=1 p1274=1 p1275=1 p12751=1 p12752=1 p12753=1 p12754=1 p127545_qch=1 p127545_disp=1 p127545_ect=1 p1277=1 p1278=2 p1279=1 c68=1'
             # The exact source/installer pair was verified above.
             [ "$BOOT_ARGS" = "$expected" ] || { echo '::error::P1596-DIAG: boot_args must match the locked 280-byte P1596 profile (p1278=2, p1279=1, c68=1)'; exit 1; }
@@ -141,7 +141,7 @@ jobs:
           if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ]; then
             [ "$CRASH_DIAGNOSTICS:$SSH_DEBUG:$SSH_AUTH" = true:true:alpine ] ||
               { echo '::error::P1596 typed-storage comparison requires the same crash and SSH profile as the trace-only build'; exit 1; }
-          elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
+          elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
             [ "$CRASH_DIAGNOSTICS:$SSH_DEBUG:$SSH_AUTH" = false:false:alpine ] ||
               { echo '::error::BOOT-only thermal/P1597 profile requires crash diagnostics and bundled SSH off'; exit 1; }
           fi
@@ -203,15 +203,15 @@ jobs:
           # the fork carries the IRQ work (irq-fallback); upstream is Scion-Project/scion-kernel
           git clone -q --filter=blob:none "https://github.com/${GITHUB_REPOSITORY_OWNER:-vuong4-design}/s-kernel.git" "$W/k"
           git -C "$W/k" checkout -q "$KERNEL_REF"
-          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
             [ "$PACKAGING_REF" = '54ae71c61be964582d2b97b5f3e5cee9fee481a9' ] ||
               { echo '::error::P1596 typed-storage comparison requires the original packaging commit'; exit 1; }
           fi
           # Keep the exact pinned P1596 policy contract while allowing only
           # the paired P1596-DIAG source branch through legacy branch guards.
-          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ] || [ "$KERNEL_REF" = 's9/p1596-pride-typed-storage' ] || [ "$KERNEL_REF" = 's9/p1597-gpu-idle' ] || [ "$KERNEL_REF" = 's9/p1598-poster-trace-2c' ] || [ "$KERNEL_REF" = 's9/p1599-poster-prewarm-sleep' ]; then
+          if [ "$KERNEL_REF" = s9/p1596-diag ] || [ "$KERNEL_REF" = s9/p1596-pride-resource-diag ] || [ "$KERNEL_REF" = 's9/p1596-pride-mif-shadow' ] || [ "$KERNEL_REF" = 's9/p1596-pride-typed-storage' ] || [ "$KERNEL_REF" = 's9/p1597-gpu-idle' ] || [ "$KERNEL_REF" = 's9/p1598-poster-trace-2c' ] || [ "$KERNEL_REF" = 's9/p1599-poster-prewarm-sleep' ] || [ "$KERNEL_REF" = 's9/p1600-poster-freshness' ]; then
             case "$GITHUB_REF_NAME:$KERNEL_REF" in
-              fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:s9/p1596-pride-typed-storage|fix/s9-p1596-thermal-control-installer:s9/p1596-pride-typed-storage|fix/s9-p1597-gpu-idle-installer:s9/p1597-gpu-idle|fix/s9-p1598-poster-trace-2c-installer:s9/p1598-poster-trace-2c|fix/s9-p1599-poster-prewarm-sleep-installer:s9/p1599-poster-prewarm-sleep) ;;
+              fix/s9-p1596-diag-installer:s9/p1596-diag|fix/s9-p1596-pride-resource-installer:s9/p1596-pride-resource-diag|fix/s9-p1596-pride-mif-shadow-installer:s9/p1596-pride-mif-shadow|fix/s9-p1596-pride-typed-storage-installer:s9/p1596-pride-typed-storage|fix/s9-p1596-thermal-control-installer:s9/p1596-pride-typed-storage|fix/s9-p1597-gpu-idle-installer:s9/p1597-gpu-idle|fix/s9-p1598-poster-trace-2c-installer:s9/p1598-poster-trace-2c|fix/s9-p1599-poster-prewarm-sleep-installer:s9/p1599-poster-prewarm-sleep|fix/s9-p1600-poster-freshness-installer:s9/p1600-poster-freshness) ;;
               *) echo '::error::P1596-DIAG requires the exact matching source and installer refs'; exit 1 ;;
             esac
             test -s "$W/k/drivers/power/exynos/hakios.p1596_diag_impl.h" &&
@@ -1439,6 +1439,8 @@ jobs:
               lock="$W/k/devices/starlte/tools/p1598-poster-trace-kernel.sha"
             elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
               lock="$W/k/devices/starlte/tools/p1599-poster-prewarm-kernel.sha"
+            elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
+              lock="$W/k/devices/starlte/tools/p1600-poster-freshness-kernel.sha"
             fi
             test -s "$lock" || { echo '::error::P127545 missing published kernel source lock'; exit 1; }
             want=$(tr -d '\r\n' < "$lock")
@@ -1560,7 +1562,7 @@ jobs:
           key: theos-iOSToolchain-x86_64-iPhoneOS16.5-v1
 
       - name: Verify and stage Pride trace tools
-        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow') || (github.ref_name == 'fix/s9-p1596-pride-typed-storage-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage') || (github.ref_name == 'fix/s9-p1596-thermal-control-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage') || (github.ref_name == 'fix/s9-p1597-gpu-idle-installer' && inputs.kernel_ref == 's9/p1597-gpu-idle') || (github.ref_name == 'fix/s9-p1598-poster-trace-2c-installer' && inputs.kernel_ref == 's9/p1598-poster-trace-2c') || (github.ref_name == 'fix/s9-p1599-poster-prewarm-sleep-installer' && inputs.kernel_ref == 's9/p1599-poster-prewarm-sleep')
+        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow') || (github.ref_name == 'fix/s9-p1596-pride-typed-storage-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage') || (github.ref_name == 'fix/s9-p1596-thermal-control-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage') || (github.ref_name == 'fix/s9-p1597-gpu-idle-installer' && inputs.kernel_ref == 's9/p1597-gpu-idle') || (github.ref_name == 'fix/s9-p1598-poster-trace-2c-installer' && inputs.kernel_ref == 's9/p1598-poster-trace-2c') || (github.ref_name == 'fix/s9-p1599-poster-prewarm-sleep-installer' && inputs.kernel_ref == 's9/p1599-poster-prewarm-sleep') || (github.ref_name == 'fix/s9-p1600-poster-freshness-installer' && inputs.kernel_ref == 's9/p1600-poster-freshness')
         run: |
           set -euo pipefail
           src="$W/k/devices/starlte"
@@ -1579,16 +1581,16 @@ jobs:
           done
           cp -- "$src/docs/p1596-pride-crash-lease.md" "$out/"
           lock="$src/tools/p1596-kernel.sha"
-          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
             lock="$src/tools/p1596-pride-mif-shadow-kernel.sha"
-            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
+            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
               lock="$src/tools/p1596-pride-typed-storage-kernel.sha"
-              if [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
+              if [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
                 lock="$src/tools/p1597-gpu-idle-kernel.sha"
                 node "$W/k/tools/tests/test-p1597-gpu-idle-contract.mjs"
                 cc -std=c11 -O2 -UNDEBUG -Wall -Wextra -Werror "$W/k/tools/tests/test_s9_p1597_gpu_idle.c" -o "$W/test_s9_p1597_gpu_idle"
                 "$W/test_s9_p1597_gpu_idle"
-                if [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
+                if [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
                   lock="$src/tools/p1598-poster-trace-kernel.sha"
                   python3 -B "$W/k/tools/tests/test-p1598-2c-contract.py"
                   node "$src/tools/test-p1598-poster-trace.mjs"
@@ -1597,10 +1599,15 @@ jobs:
                     cp -- "$src/tools/$f1598" "$out/"
                   done
                   cp -- "$src/docs/p1598-poster-trace-2c-boot.md" "$out/"
-                  if [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
+                  if [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
                     lock="$src/tools/p1599-poster-prewarm-kernel.sha"
                     python3 -B "$W/k/tools/tests/test-p1599-poster-prewarm-sleep.py"
                     cp -- "$src/docs/p1599-poster-prewarm-sleep-boot.md" "$out/"
+                    if [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
+                      lock="$src/tools/p1600-poster-freshness-kernel.sha"
+                      python3 -B "$W/k/tools/tests/test-p1600-poster-freshness.py"
+                      cp -- "$src/docs/p1600-poster-freshness-boot.md" "$out/"
+                    fi
                   fi
                 fi
               fi
@@ -1635,7 +1642,7 @@ jobs:
           (cd "$out"; sha256sum -- *.mjs *.ps1 *.md *.sha *.json > SHA256SUMS)
 
       - name: Upload Pride trace tools (no device logs or binaries)
-        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow') || (github.ref_name == 'fix/s9-p1596-pride-typed-storage-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage') || (github.ref_name == 'fix/s9-p1596-thermal-control-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage') || (github.ref_name == 'fix/s9-p1597-gpu-idle-installer' && inputs.kernel_ref == 's9/p1597-gpu-idle') || (github.ref_name == 'fix/s9-p1598-poster-trace-2c-installer' && inputs.kernel_ref == 's9/p1598-poster-trace-2c') || (github.ref_name == 'fix/s9-p1599-poster-prewarm-sleep-installer' && inputs.kernel_ref == 's9/p1599-poster-prewarm-sleep')
+        if: (github.ref_name == 'fix/s9-p1596-pride-resource-installer' && inputs.kernel_ref == 's9/p1596-pride-resource-diag') || (github.ref_name == 'fix/s9-p1596-pride-mif-shadow-installer' && inputs.kernel_ref == 's9/p1596-pride-mif-shadow') || (github.ref_name == 'fix/s9-p1596-pride-typed-storage-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage') || (github.ref_name == 'fix/s9-p1596-thermal-control-installer' && inputs.kernel_ref == 's9/p1596-pride-typed-storage') || (github.ref_name == 'fix/s9-p1597-gpu-idle-installer' && inputs.kernel_ref == 's9/p1597-gpu-idle') || (github.ref_name == 'fix/s9-p1598-poster-trace-2c-installer' && inputs.kernel_ref == 's9/p1598-poster-trace-2c') || (github.ref_name == 'fix/s9-p1599-poster-prewarm-sleep-installer' && inputs.kernel_ref == 's9/p1599-poster-prewarm-sleep') || (github.ref_name == 'fix/s9-p1600-poster-freshness-installer' && inputs.kernel_ref == 's9/p1600-poster-freshness')
         uses: actions/upload-artifact@v4
         with:
           name: s9-p1596-pride-trace-tools
@@ -1822,7 +1829,7 @@ jobs:
           fi
           test -f "$P/libvulkan_panfrost.dylib" && test -x "$P/vk_smoke"
           test -f "$V/libmetal2vulkan.dylib"
-          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
             grep -aFq nmb_render_begin_parallel_child "$V/libmetal2vulkan.dylib" ||
               { echo '::error::linked metal2vulkan missing P1596 parallel child state boundary'; exit 1; }
             for trace_symbol in nmb_p1596_compute_dispatch_trace nmb_p1596_compute_indirect_trace; do
@@ -1974,6 +1981,13 @@ jobs:
                   { echo '::error::P1599 linked kernel source lock mismatch'; exit 1; }
                 for marker in p1596_mif_switch_v2 'p1596-gpu-shadow:'; do
                   grep -aFq "$marker" hakios-kernel || { echo "::error::P1599 linked kernel missing $marker"; exit 1; }
+                done
+              elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
+                diag_lock=devices/starlte/tools/p1600-poster-freshness-kernel.sha
+                [ "$(git rev-parse HEAD)" = "$(tr -d '\r\n' < "$diag_lock")" ] ||
+                  { echo '::error::P1600 linked kernel source lock mismatch'; exit 1; }
+                for marker in p1596_mif_switch_v2 'p1596-gpu-shadow:'; do
+                  grep -aFq "$marker" hakios-kernel || { echo "::error::P1600 linked kernel missing $marker"; exit 1; }
                 done
               fi
               if [ "$(git rev-parse HEAD)" = "$(tr -d '\r\n' < "$diag_lock")" ]; then
@@ -2146,7 +2160,7 @@ jobs:
             export RC_JOBS=rc.jobs.rev141
           fi
           trace2c=0
-          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then trace2c=1; fi
+          if [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then trace2c=1; fi
           (source ./xnu-env.sh && cd userland && P1598_TRACE="$trace2c" GL=1 NO_AIR=1 REST=1 ALONE=1 RC=rc.launchd BT=1 DEVICE=starlte JB_KEPT_ONLY=1 bash build.sh) > "$W/userland.log" 2>&1 ||
             { tail -100 "$W/userland.log"; find xnu-deps/build -name '*.rej' -print -exec cat {} \; 2>/dev/null; exit 1; }
           tail -5 "$W/userland.log"
@@ -2340,6 +2354,21 @@ jobs:
               --profiler-dylib "$W/k/userland/obj/libhakios.profiler.dylib" \
               --sb-dylib "$W/k/userland/obj/libhakios.sb.dylib" \
               --kernel-sha "$want_k" --profile P1599_POSTER_PREWARM_SLEEP_BOOT_ONLY
+          elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
+            src="$W/k/devices/starlte/tools"
+            want_k=$(tr -d '\r\n' < "$src/p1600-poster-freshness-kernel.sha")
+            image="$W/out/scion-starlte-p1600-poster-freshness-boot-only.img"
+            [ "$PARTITION:$TIME_LIMIT:$USERDATA_BLOCKS" = SYSTEM:0:starlte=13917184 ]
+            P1596_TEST_KERNEL="$W/k" python3 -B "$src/test-p1596-thermal-boot.py"
+            bash "$src/p1596-thermal-boot.sh" "$W" "$image" "$S9_EXTRA" "$W/p1600-boot.log" "$want_k"
+            python3 -B "$src/p1596-thermal-boot-audit.py" "$W/k" "$W/kernels/kernel-starlte" \
+              "$W/k/userland/root.apfs" "$image" "$W/P1600-POSTER-FRESHNESS-BOOT-ONLY.json" "$GITHUB_SHA" \
+              --system-companion "$W/k/userland/system.apfs" \
+              --linked-metal "$W/k/xnu-deps/build/metal2vulkan/out/ios" \
+              --profiler-dylib "$W/k/userland/obj/libhakios.profiler.dylib" \
+              --profiler-extra-witness p1600-freshness: \
+              --sb-dylib "$W/k/userland/obj/libhakios.sb.dylib" \
+              --kernel-sha "$want_k" --profile P1600_POSTER_FRESHNESS_BOOT_ONLY
           else
             SCION_KERNEL="$W/k" "$W/pkg/universal/mkinstaller.sh" -K "$W/k" -s "$W/k/userland/system.apfs" \
               "${KARGS[@]}" \
@@ -2377,6 +2406,11 @@ jobs:
             archive=scion-exynos9810-p1599-poster-prewarm-sleep-boot-only.7z
             cp "$W/P1599-POSTER-PREWARM-SLEEP-BOOT-ONLY.json" "$P/"
             receipts+=(P1599-POSTER-PREWARM-SLEEP-BOOT-ONLY.json)
+          elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
+            payload=scion-starlte-p1600-poster-freshness-boot-only.img
+            archive=scion-exynos9810-p1600-poster-freshness-boot-only.7z
+            cp "$W/P1600-POSTER-FRESHNESS-BOOT-ONLY.json" "$P/"
+            receipts+=(P1600-POSTER-FRESHNESS-BOOT-ONLY.json)
           fi
           mv "$W/out/$payload" "$P/"
           (cd "$P" && sha256sum "$payload" > SHA256SUMS)
@@ -2391,6 +2425,8 @@ jobs:
             cp "$W/k/devices/starlte/docs/p1598-poster-trace-2c-boot.md" "$P/README.txt"
           elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
             cp "$W/k/devices/starlte/docs/p1599-poster-prewarm-sleep-boot.md" "$P/README.txt"
+          elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
+            cp "$W/k/devices/starlte/docs/p1600-poster-freshness-boot.md" "$P/README.txt"
           else
           cat > "$P/README.txt" <<EOF
           Scion for the Galaxy S9 (SM-G960F), built $(date -u +%Y-%m-%d) by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
@@ -2468,11 +2504,11 @@ jobs:
                 fi
               fi
             fi
-            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
+            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-mif-shadow-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
               cp -- "$W/pride-trace-tools/"p1596-joint-evidence.mjs "$W/pride-trace-tools/"test-p1596-joint-evidence.mjs \
                 "$W/pride-trace-tools/"p1596-joint-diagnostics-handoff.md "$W/pride-trace-tools/"p1596-pride-format-trace.md \
                 "$W/pride-trace-tools/"TRACE-SOURCES.json "$W/host-evidence/"
-              if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
+              if [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-pride-typed-storage-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1596-thermal-control-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1597-gpu-idle-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1598-poster-trace-2c-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ] || [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
                 cp -- "$W/pride-trace-tools/s9-p1596-pride-typed-storage.md" "$W/host-evidence/"
               fi
             fi
@@ -2487,6 +2523,9 @@ jobs:
             elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1599-poster-prewarm-sleep-installer' ]; then
               cp "$P/P1599-POSTER-PREWARM-SLEEP-BOOT-ONLY.json" "$P/README.txt" "$W/host-evidence/"
               cp -- "$W/pride-trace-tools/p1598-poster-trace-parse.mjs" "$W/pride-trace-tools/s9-p1598-2c-smoke.ps1" "$W/host-evidence/"
+            elif [ "$GITHUB_REF_NAME" = 'fix/s9-p1600-poster-freshness-installer' ]; then
+              cp "$P/P1600-POSTER-FRESHNESS-BOOT-ONLY.json" "$P/README.txt" "$W/host-evidence/"
+              cp -- "$W/pride-trace-tools/p1598-poster-trace-parse.mjs" "$W/pride-trace-tools/s9-p1598-2c-smoke.ps1" "$W/host-evidence/"
             fi
             cp "$W/k/devices/starlte/tools/test-p1596-crash-debug-config.py" "$W/k/devices/starlte/tools/p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/tools/test-p1596-ssh-alpine-debug.py" "$W/k/devices/starlte/docs/p1596-crash-ssh-debug.md" "$W/host-evidence/"
             test ! -f "$W/P1596-DEBUG-BUILD.txt" || cp "$W/P1596-DEBUG-BUILD.txt" "$W/host-evidence/"
@@ -2498,8 +2537,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref_name == 'fix/s9-p1596-thermal-control-installer' && 'scion-exynos9810-thermal-boot-only' || (github.ref_name == 'fix/s9-p1597-gpu-idle-installer' && 'scion-exynos9810-p1597-gpu-idle-boot-only' || (github.ref_name == 'fix/s9-p1598-poster-trace-2c-installer' && 'scion-exynos9810-p1598-poster-trace-2c-boot-only' || (github.ref_name == 'fix/s9-p1599-poster-prewarm-sleep-installer' && 'scion-exynos9810-p1599-poster-prewarm-sleep-boot-only' || 'scion-exynos9810-installer-format-userdata'))) }}
-          path: /mnt/w/upload/${{ github.ref_name == 'fix/s9-p1596-thermal-control-installer' && 'scion-exynos9810-thermal-boot-only.7z' || (github.ref_name == 'fix/s9-p1597-gpu-idle-installer' && 'scion-exynos9810-p1597-gpu-idle-boot-only.7z' || (github.ref_name == 'fix/s9-p1598-poster-trace-2c-installer' && 'scion-exynos9810-p1598-poster-trace-2c-boot-only.7z' || (github.ref_name == 'fix/s9-p1599-poster-prewarm-sleep-installer' && 'scion-exynos9810-p1599-poster-prewarm-sleep-boot-only.7z' || 'scion-exynos9810-installer-format-userdata.7z'))) }}
+          name: ${{ github.ref_name == 'fix/s9-p1596-thermal-control-installer' && 'scion-exynos9810-thermal-boot-only' || (github.ref_name == 'fix/s9-p1597-gpu-idle-installer' && 'scion-exynos9810-p1597-gpu-idle-boot-only' || (github.ref_name == 'fix/s9-p1598-poster-trace-2c-installer' && 'scion-exynos9810-p1598-poster-trace-2c-boot-only' || (github.ref_name == 'fix/s9-p1599-poster-prewarm-sleep-installer' && 'scion-exynos9810-p1599-poster-prewarm-sleep-boot-only' || (github.ref_name == 'fix/s9-p1600-poster-freshness-installer' && 'scion-exynos9810-p1600-poster-freshness-boot-only' || 'scion-exynos9810-installer-format-userdata')))) }}
+          path: /mnt/w/upload/${{ github.ref_name == 'fix/s9-p1596-thermal-control-installer' && 'scion-exynos9810-thermal-boot-only.7z' || (github.ref_name == 'fix/s9-p1597-gpu-idle-installer' && 'scion-exynos9810-p1597-gpu-idle-boot-only.7z' || (github.ref_name == 'fix/s9-p1598-poster-trace-2c-installer' && 'scion-exynos9810-p1598-poster-trace-2c-boot-only.7z' || (github.ref_name == 'fix/s9-p1599-poster-prewarm-sleep-installer' && 'scion-exynos9810-p1599-poster-prewarm-sleep-boot-only.7z' || (github.ref_name == 'fix/s9-p1600-poster-freshness-installer' && 'scion-exynos9810-p1600-poster-freshness-boot-only.7z' || 'scion-exynos9810-installer-format-userdata.7z')))) }}
           compression-level: 0
           retention-days: 3
 

@@ -125,6 +125,15 @@ class TestThermalBoot(unittest.TestCase):
             p_nowit.write_bytes(struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6) + bytes(64))
             with self.assertRaisesRegex(ValueError, "missing expected witness"):
                 audit.prove_profiler_dylib(vol_ok, p_nowit)
+            # P1600 extra witness: passes when both p1598-cache: and p1600-freshness: exist, rejects if p1600 missing
+            with self.assertRaisesRegex(ValueError, "missing expected witness: p1600-freshness:"):
+                audit.prove_profiler_dylib(vol_ok, p, witness=(audit.PROFILER_WITNESS, audit.P1600_WITNESS))
+            blob_p1600 = blob + b"p1600-freshness: status=ACTIVE\0"
+            p_p1600 = Path(d) / "libhakios.profiler.p1600.dylib"
+            p_p1600.write_bytes(blob_p1600)
+            vol_p1600 = FakeVolume([], {audit.ROOT_PROFILER: (8, stat.S_IFREG | 0o755, blob_p1600)})
+            meta_p1600 = audit.prove_profiler_dylib(vol_p1600, p_p1600, witness=(audit.PROFILER_WITNESS, audit.P1600_WITNESS))
+            self.assertEqual(meta_p1600["size"], len(blob_p1600))
 
             # Non-Mach-O must be rejected
             p_raw = Path(d) / "notmacho.dylib"
