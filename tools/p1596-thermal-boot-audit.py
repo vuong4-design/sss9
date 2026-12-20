@@ -20,7 +20,7 @@ SYSTEM_RUNTIME = "/usr/local/redwood" + ROOT_RUNTIME
 ROOT_PROFILER = "/lib/libhakios.profiler.dylib"
 PROFILER_WITNESS = b"p1598-cache:"
 ROOT_SB = "/lib/libhakios.sb.dylib"
-SB_WITNESS = b"p1599-poster-prewarm:"
+SB_WITNESS = b"p1599-poster-prewarm-v2:"
 # #26 telemetry: payload command line after the two loader fields, NOT the
 # loader-added debug, rd, ufs_shared_pa or hakios_kver prefix.
 LOCKED_ARGS = (

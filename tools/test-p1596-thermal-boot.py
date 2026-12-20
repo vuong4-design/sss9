@@ -138,7 +138,7 @@ class TestThermalBoot(unittest.TestCase):
             blob = (
                 struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6)
                 + bytes(16)
-                + b"p1599-poster-prewarm: hook active\0"
+                + b"p1599-poster-prewarm-v2: hook active\0"
                 + b"S" * 1024
             )
             p.write_bytes(blob)
@@ -162,7 +162,7 @@ class TestThermalBoot(unittest.TestCase):
                 audit.prove_sb_dylib(vol_ok, p_nowit)
 
             p_raw = Path(d) / "notmacho.dylib"
-            p_raw.write_bytes(b"NOT_MACHO" + b"p1599-poster-prewarm:" + bytes(64))
+            p_raw.write_bytes(b"NOT_MACHO" + b"p1599-poster-prewarm-v2:" + bytes(64))
             with self.assertRaisesRegex(ValueError, "not an arm64 Mach-O dylib"):
                 audit.prove_sb_dylib(vol_ok, p_raw)
 
@@ -191,7 +191,7 @@ class TestThermalBoot(unittest.TestCase):
             sb_blob = (
                 struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6)
                 + bytes(16)
-                + b"p1599-poster-prewarm: ok\0"
+                + b"p1599-poster-prewarm-v2: ok\0"
                 + b"S" * 2048
             )
             sb_built = p / "libhakios.sb.dylib"
