@@ -184,6 +184,25 @@ class TestThermalBoot(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "not an arm64 Mach-O dylib"):
                 audit.prove_sb_dylib(vol_ok, p_raw)
 
+    def test_gnssd_bin_audit_unit(self):
+        with tempfile.TemporaryDirectory(prefix="gnssd-bin-unit-") as d:
+            p = Path(d) / "gnssd"
+            blob = (
+                struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 2)
+                + bytes(16)
+                + b"p1567-cache: ok\0p1602-gnss: engine_off\0"
+                + b"G" * 512
+            )
+            p.write_bytes(blob)
+            sha = hashlib.sha256(blob).hexdigest()
+            vol_ok = FakeVolume([], {audit.ROOT_GNSSD: (8, stat.S_IFREG | 0o755, blob)})
+            meta = audit.prove_gnssd_bin(vol_ok, p)
+            self.assertEqual(meta, {"path": "/redwood/bin/gnssd", "type": "regular", "size": len(blob), "sha256": sha})
+            p_nowit = Path(d) / "gnssd_old"
+            p_nowit.write_bytes(struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 2) + b"p1567-cache:" + bytes(64))
+            with self.assertRaisesRegex(ValueError, "missing expected witness: p1602-gnss:"):
+                audit.prove_gnssd_bin(vol_ok, p_nowit)
+
     @unittest.skipUnless(os.environ.get("P1596_TEST_KERNEL"), "needs pinned APFS builder and reader")
     def test_exact_split_layout_and_runtime_bytes_in_real_compressed_apfs(self):
         kernel_src = Path(os.environ["P1596_TEST_KERNEL"]).resolve()

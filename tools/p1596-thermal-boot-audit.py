@@ -23,6 +23,8 @@ P1600_WITNESS = b"p1600-freshness:"
 ROOT_SB = "/lib/libhakios.sb.dylib"
 SB_WITNESS = b"p1599-poster-prewarm-v2:"
 P1601_SB_WITNESS = b"p1601-clock-idle:"
+ROOT_GNSSD = "/bin/gnssd"
+GNSSD_WITNESSES = (b"p1567-cache:", b"p1602-gnss:")
 # #26 telemetry: payload command line after the two loader fields, NOT the
 # loader-added debug, rd, ufs_shared_pa or hakios_kver prefix.
 LOCKED_ARGS = (
@@ -159,6 +161,25 @@ def prove_sb_dylib(volume, sb_dylib, witness=SB_WITNESS):
     return prove_regular_dylib(volume, sb_dylib, ROOT_SB, "SpringBoard", witness)
 
 
+def prove_gnssd_bin(volume, gnssd_bin, witness=GNSSD_WITNESSES):
+    require(gnssd_bin.is_file(), f"built gnssd binary missing: {gnssd_bin}")
+    data = gnssd_bin.read_bytes()
+    require(
+        len(data) >= 32 and struct.unpack_from("<IIII", data)[:2] == (0xFEEDFACF, 0x0100000C) and struct.unpack_from("<I", data, 12)[0] == 2,
+        "built gnssd binary is not an arm64 Mach-O executable",
+    )
+    witnesses = witness if isinstance(witness, (tuple, list)) else (witness,)
+    for w in witnesses:
+        require(w in data, f"built gnssd binary missing expected witness: {w.decode('ascii', 'replace')}")
+    sha = hashlib.sha256(data).hexdigest()
+    entry = volume.lookup(ROOT_GNSSD)
+    require(entry is not None and entry[1] == 8, "missing regular gnssd binary in BOOT ramdisk: " + ROOT_GNSSD)
+    inode = volume.inode(entry[0])
+    require(stat.S_ISREG(inode.mode), "BOOT ramdisk gnssd binary is not a regular file")
+    require(hashlib.sha256(inode.contents()).hexdigest() == sha, "BOOT ramdisk gnssd binary bytes differ from built binary")
+    return {"path": "/redwood" + ROOT_GNSSD, "type": "regular", "size": len(data), "sha256": sha}
+
+
 def prove_runtime(system, linked_dir):
     # Check the actual CI-built dylib, not just a string in its build log.
     # Also tie the exact binary to the pre-existing linked alignment proof.
@@ -228,6 +249,17 @@ def audit_sb_in_root(src, root, sb_dylib, witness=SB_WITNESS):
         apfs.close()
 
 
+def audit_gnssd_in_root(src, root, gnssd_bin, witness=GNSSD_WITNESSES):
+    sys.path.insert(0, str(src / "tools/apfs"))
+    from apfs import Container, pick_volume
+    apfs = Container(str(root))
+    try:
+        vol = pick_volume(apfs, "redwood")
+        return prove_gnssd_bin(vol, gnssd_bin, witness=witness)
+    finally:
+        apfs.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel_src", type=Path)
@@ -242,6 +274,7 @@ def main():
     parser.add_argument("--profiler-extra-witness", action="append", default=[])
     parser.add_argument("--sb-dylib", type=Path, default=None)
     parser.add_argument("--sb-extra-witness", action="append", default=[])
+    parser.add_argument("--gnssd-bin", type=Path, default=None)
     parser.add_argument("--kernel-sha", default=KERNEL_SHA)
     parser.add_argument("--profile", default="P1596_THERMAL_BOOT_ONLY")
     args = parser.parse_args()
@@ -257,6 +290,9 @@ def main():
         if args.sb_dylib is not None:
             sb_witness = (SB_WITNESS,) + tuple(w.encode("ascii") for w in args.sb_extra_witness)
             sb_meta = audit_sb_in_root(args.kernel_src, args.root, args.sb_dylib, witness=sb_witness)
+        gnssd_meta = None
+        if args.gnssd_bin is not None:
+            gnssd_meta = audit_gnssd_in_root(args.kernel_src, args.root, args.gnssd_bin)
         boot_epoch = audit_boot(args.boot, args.kernel, args.root)
         receipt = dict(version=1, profile=args.profile, device="starlte",
                        reference_ci=50508572341, reference_installer=BASE_INSTALLER,
@@ -286,6 +322,11 @@ def main():
             receipt["sb_dylib_sha256"] = sb_meta["sha256"]
             if args.sb_extra_witness:
                 receipt["sb_extra_witnesses"] = list(args.sb_extra_witness)
+        if gnssd_meta is not None:
+            receipt["gnssd_bin_path"] = gnssd_meta["path"]
+            receipt["gnssd_bin_type"] = gnssd_meta["type"]
+            receipt["gnssd_bin_size"] = gnssd_meta["size"]
+            receipt["gnssd_bin_sha256"] = gnssd_meta["sha256"]
         args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf8")
         print(f"PASS P1596 BOOT-only payload: kernel, root, {jobs} Redwood jobs, epoch={boot_epoch}, locked boot args")
         print(f"PASS P1596 Metal BOOT symlink and CI companion SYSTEM bytes: {RUNTIME} sha256={runtime_sha}; SYSTEM is not packaged")
@@ -295,6 +336,8 @@ def main():
         if sb_meta is not None:
             sb_extra_s = f" extra_witnesses={','.join(args.sb_extra_witness)}" if args.sb_extra_witness else ""
             print(f"PASS P1599 BOOT ramdisk SpringBoard dylib: {sb_meta['path']} type={sb_meta['type']} size={sb_meta['size']} sha256={sb_meta['sha256']}{sb_extra_s}")
+        if gnssd_meta is not None:
+            print(f"PASS P1602 BOOT ramdisk gnssd binary: {gnssd_meta['path']} type={gnssd_meta['type']} size={gnssd_meta['size']} sha256={gnssd_meta['sha256']}")
     except (ValueError, OSError, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"thermal BOOT audit: {exc}\n")
 
