@@ -169,6 +169,15 @@ class TestThermalBoot(unittest.TestCase):
             p_nowit.write_bytes(struct.pack("<IIII", 0xFEEDFACF, 0x0100000C, 0, 6) + bytes(64))
             with self.assertRaisesRegex(ValueError, "missing expected witness"):
                 audit.prove_sb_dylib(vol_ok, p_nowit)
+            # P1601 extra SB witness: passes when both p1599-poster-prewarm-v2: and p1601-clock-idle: exist
+            with self.assertRaisesRegex(ValueError, "missing expected witness: p1601-clock-idle:"):
+                audit.prove_sb_dylib(vol_ok, p, witness=(audit.SB_WITNESS, audit.P1601_SB_WITNESS))
+            blob_p1601 = blob + b"p1601-clock-idle: active\0"
+            p_p1601 = Path(d) / "libhakios.sb.p1601.dylib"
+            p_p1601.write_bytes(blob_p1601)
+            vol_p1601 = FakeVolume([], {audit.ROOT_SB: (8, stat.S_IFREG | 0o755, blob_p1601)})
+            meta_p1601 = audit.prove_sb_dylib(vol_p1601, p_p1601, witness=(audit.SB_WITNESS, audit.P1601_SB_WITNESS))
+            self.assertEqual(meta_p1601["size"], len(blob_p1601))
 
             p_raw = Path(d) / "notmacho.dylib"
             p_raw.write_bytes(b"NOT_MACHO" + b"p1599-poster-prewarm-v2:" + bytes(64))

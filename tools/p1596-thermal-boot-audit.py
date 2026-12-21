@@ -22,6 +22,7 @@ PROFILER_WITNESS = b"p1598-cache:"
 P1600_WITNESS = b"p1600-freshness:"
 ROOT_SB = "/lib/libhakios.sb.dylib"
 SB_WITNESS = b"p1599-poster-prewarm-v2:"
+P1601_SB_WITNESS = b"p1601-clock-idle:"
 # #26 telemetry: payload command line after the two loader fields, NOT the
 # loader-added debug, rd, ufs_shared_pa or hakios_kver prefix.
 LOCKED_ARGS = (
@@ -240,6 +241,7 @@ def main():
     parser.add_argument("--profiler-dylib", type=Path, default=None)
     parser.add_argument("--profiler-extra-witness", action="append", default=[])
     parser.add_argument("--sb-dylib", type=Path, default=None)
+    parser.add_argument("--sb-extra-witness", action="append", default=[])
     parser.add_argument("--kernel-sha", default=KERNEL_SHA)
     parser.add_argument("--profile", default="P1596_THERMAL_BOOT_ONLY")
     args = parser.parse_args()
@@ -253,7 +255,8 @@ def main():
             profiler_meta = audit_profiler_in_root(args.kernel_src, args.root, args.profiler_dylib, witness=prof_witness)
         sb_meta = None
         if args.sb_dylib is not None:
-            sb_meta = audit_sb_in_root(args.kernel_src, args.root, args.sb_dylib)
+            sb_witness = (SB_WITNESS,) + tuple(w.encode("ascii") for w in args.sb_extra_witness)
+            sb_meta = audit_sb_in_root(args.kernel_src, args.root, args.sb_dylib, witness=sb_witness)
         boot_epoch = audit_boot(args.boot, args.kernel, args.root)
         receipt = dict(version=1, profile=args.profile, device="starlte",
                        reference_ci=50508572341, reference_installer=BASE_INSTALLER,
@@ -281,6 +284,8 @@ def main():
             receipt["sb_dylib_type"] = sb_meta["type"]
             receipt["sb_dylib_size"] = sb_meta["size"]
             receipt["sb_dylib_sha256"] = sb_meta["sha256"]
+            if args.sb_extra_witness:
+                receipt["sb_extra_witnesses"] = list(args.sb_extra_witness)
         args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf8")
         print(f"PASS P1596 BOOT-only payload: kernel, root, {jobs} Redwood jobs, epoch={boot_epoch}, locked boot args")
         print(f"PASS P1596 Metal BOOT symlink and CI companion SYSTEM bytes: {RUNTIME} sha256={runtime_sha}; SYSTEM is not packaged")
@@ -288,7 +293,8 @@ def main():
             extra_s = f" extra_witnesses={','.join(args.profiler_extra_witness)}" if args.profiler_extra_witness else ""
             print(f"PASS P1598 BOOT ramdisk profiler dylib: {profiler_meta['path']} type={profiler_meta['type']} size={profiler_meta['size']} sha256={profiler_meta['sha256']}{extra_s}")
         if sb_meta is not None:
-            print(f"PASS P1599 BOOT ramdisk SpringBoard dylib: {sb_meta['path']} type={sb_meta['type']} size={sb_meta['size']} sha256={sb_meta['sha256']}")
+            sb_extra_s = f" extra_witnesses={','.join(args.sb_extra_witness)}" if args.sb_extra_witness else ""
+            print(f"PASS P1599 BOOT ramdisk SpringBoard dylib: {sb_meta['path']} type={sb_meta['type']} size={sb_meta['size']} sha256={sb_meta['sha256']}{sb_extra_s}")
     except (ValueError, OSError, plistlib.InvalidFileException) as exc:
         parser.exit(1, f"thermal BOOT audit: {exc}\n")
 
