@@ -1,0 +1,26 @@
+# Galaxy S9 (`starlte`) - P1605 Phase 3B-2 Bounded BIG3 C2 Powerdown + Warm-Reset Resume (Standalone BOOT-Only)
+
+Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
+
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`ccb7dcde47c5a888e43525a726f1da17be5834cd`)
+- **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
+- **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
+- **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
+- **Locked profile**: 280-byte `boot-args` (`c68=1`), `crash_diagnostics=false`, `ssh_debug=false`, `packaging_ref=54ae71c61be964582d2b97b5f3e5cee9fee481a9`
+
+## Changes Included (Phase 3B-2: Real C2 Powerdown & Warm-Reset Resume on Single BIG3 Core)
+1. **Samsung Exynos 9810 PMU/APM Wake-Bridge (`core13_off` / `core13_on`)**:
+   - Implements the exact 3-register wake-bridge sequence from Samsung's Exynos 9810 `flexpmu_cal_cpu_exynos9810.h` for `BIG3` (`MPIDR 0x103`, bit 3): `GRP2_INTR_BID_ENABLE` (`0x14070200`), conditional `GRP1/2_INTR_BID_CLEAR` (`0x1407010c` / `0x1407020c`), and `PMU_EVENT_INTERRUPT_ENABLE_GRP2` (`0x14067f08`).
+2. **Real Hardware C2 Powerdown (`0x00010000`) with Verified Warm-Reset Entry Point**:
+   - Calls `PSCI_CPU_SUSPEND64(0x00010000, LowResetVectorBase_pa, 0)` on `BIG3` only (never `cpu 0`, never LITTLE, never `BIG0..2`, never cluster/system powerdown, never `CPU_OFF`).
+   - Cleans `cpu_data_ptr` and `hakios_p1605_3b2` to PoC DRAM before SMC.
+3. **GIC-400 (GICv2) MMIO Restore in `cpu_idle_exit(TRUE)`**:
+   - On warm-reset resume (`LowResetVectorBase -> resume_idle_cpu -> arm_init_idle_cpu -> cpu_idle_exit(TRUE)`), runs `core13_on`, restores banked GICv2 MMIO CPU interface (`GICD_ISENABLER0`, `GICD_IPRIORITYR`, `GICC_APR0/PMR/BPR/CTLR` at `0x10101000` / `0x10102000`, zero GICv3 `ICC_*_EL1` reads), and calls `ClearIdlePop(TRUE)`.
+4. **LITTLE Governor Supervisor & Fail-Safe**:
+   - Strictly bounded to **3 trials** then permanently disarmed (`done = 1`).
+   - While `BIG3` is in C2, LITTLE samples `PMU CLUSTER1_CPU3_STATUS` (`hakios_p8_m3_snapshot`) + `PSCI_AFFINITY_INFO64(0x103, 0)` and sends benign SGI `gic_v3_irq_signal(0x103)` to wake `BIG3` (with 6 s timeout fail-safe that clears `core13` bridge bits cleanly without panicking).
+
+## PuTTY PASS Verification
+- `p1605-3b2-meta: big3_cpu=6 phys=0x103 reset_match=1 entry_pa=0x8834ca000 resume_pa=0x8834cd000 bid_en0=0x... pmu_evt0=0x... pmu_before=0x.../0x100f0f mmio_err=0`
+- `p1605-3b2: trials=3 reset_ok=3 inline_ok=0 err=0 timeout=0 rc=0 pmu_c2=0x880000 noncpu_c2=0x10000f pmu_after=0x100f0f aff_c2=... sgi=... min=...us avg=...us max=...us`
+- Interactive verification after `p1605-3b2:`: touching/swiping shows `BIG3` (bit `0x40`) back in `fps: cpu: ... on cpus 0x78` and 0 panics.
