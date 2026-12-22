@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`13d5a8d3f5ec6805cd191f76f5229739c878be3d`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`bdb03abf3052f178ea932e04fb852bc733de352b`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -34,3 +34,8 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 - Writes Samsung's `pmucal_powermode_hint(CPU_INFORM_C2 = 1)` to `0x1406087c` in `p1605_core13_off()` and restores exact saved `cpu_inform_before` in single-owner `hakios_p1605_core13_on()`.
 - Adds read-only mid-C2 observability (`p1605-3b2-obs:`, `p1605-3b2-gic:`): `cpu_inf` at `t1`/`t6`, `pmu_cfg` at `t1`/`t6`, `GRP1/2_INTR_BID_ENABLE` and `UPEND` pre/post-SGI + `t3`/`t6`, `PMU_EVT` at `t1`, `gic_v2_target` lookup (`hakios_p1605_gic_v2_target_for_phys`), and BIG3 banked `GICD_ITARGETSR0`/`ISENABLER0`/`SPENDSGIR0`/`GICC_CTLR`/`PMR`.
 - Keeps `hakios_p1605_resume_trace.armed == 1` on timeout and emits bounded `p1605-3b2-late:` updates if any resume stage, fault, or late return appears after 6 s.
+
+## P1605-v4 (Option A: Single-Variable `< 4 GB` Trampoline Page for `PSCI_CPU_SUSPEND64` `entry_pa`)
+- CI #46 (`putty-Ci46.log`, `putty_Ci46-addon.log`) verified that `CPU_INFORM_C2 = 1` physically powers `BIG3` OFF (`0x880000`) and GICv2 SGI wakes APM to power `BIG3` back ON (`0x100f0f`), yet raw 36-bit `LowResetVectorBase_pa` (`0x8834ca000 > 4 GB`) recorded `hits=0`.
+- Allocates/maps one readback-verified 4 KB page at `tramp_pa < 0x100000000` (`kmem_alloc_contig` `< 4 GB`, fallback to unused `0xD7FFF000` `< 0xE0000000` via `ml_io_map_wcomb`), emits a 19-instruction AArch64 trampoline recording `hits`, `CurrentEL`, `MPIDR_EL1`, `SCTLR_EL1`, and `x0_in` into `tramp_pa + 0x80` before branching (`MOVZ/MOVK x16; BR x16`) to 64-bit `LowResetVectorBase_pa`, and passes `tramp_pa` as `PSCI_CPU_SUSPEND64` `entry_pa`.
+- Logs `p1605-3b2-tramp:`, tracks `tramp_hits` / `tramp_el` in `p1605-3b2-late:`, and bumps `kern.hakios.p1605_psci3b2` to `version=4`.
