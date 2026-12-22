@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`cb440ae1d0542652f20a35706f2730f8ef508dc4`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`13d5a8d3f5ec6805cd191f76f5229739c878be3d`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -29,3 +29,8 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 - Fixed supervisor early-return when `want` drops while `in_c2 == 1` (`p1605_supervisor_step`).
 - Fixed wake-bridge cleanup to restore saved initial bits (`bid_en_before` / `pmu_evt_before`) instead of unconditionally clearing bit 3.
 - Added explicit `rc_valid` flag, multi-tick PMU snapshots (`pmu_t1`/`pmu_t3`/`pmu_t6`), read-only `cpu_inf0` (`0x1406087c`), and 7-stage warm-reset trace (`p1605-3b2-trace:`) plus `psci_smp_start_fault` readout (zero new MMIO writes).
+
+## P1605-v3 (Option 1B: Single-Variable `CPU_INFORM_C2` + Full Mid-C2 & Post-Timeout Observability)
+- Writes Samsung's `pmucal_powermode_hint(CPU_INFORM_C2 = 1)` to `0x1406087c` in `p1605_core13_off()` and restores exact saved `cpu_inform_before` in single-owner `hakios_p1605_core13_on()`.
+- Adds read-only mid-C2 observability (`p1605-3b2-obs:`, `p1605-3b2-gic:`): `cpu_inf` at `t1`/`t6`, `pmu_cfg` at `t1`/`t6`, `GRP1/2_INTR_BID_ENABLE` and `UPEND` pre/post-SGI + `t3`/`t6`, `PMU_EVT` at `t1`, `gic_v2_target` lookup (`hakios_p1605_gic_v2_target_for_phys`), and BIG3 banked `GICD_ITARGETSR0`/`ISENABLER0`/`SPENDSGIR0`/`GICC_CTLR`/`PMR`.
+- Keeps `hakios_p1605_resume_trace.armed == 1` on timeout and emits bounded `p1605-3b2-late:` updates if any resume stage, fault, or late return appears after 6 s.
