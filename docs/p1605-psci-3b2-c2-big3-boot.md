@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`77126820c8fe9c2ffbd61661c5c77cb961588c32`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`cbd54d8f30ca192de92fcecb4c54ef2d29a29df2`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -66,3 +66,14 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 - Introduces pure unit-tested policy helper `p1605_want_big_c2()`: first-time MMIO/trampoline init still waits for screen-ON boot settle (`display_requested_on == 1`), and once initialized (`mmio_ready == true`), allows `BIG0..BIG3` core-only C2 (`0x00010000`) during **both** screen-ON (`1`) and screen-OFF (`0`) idle whenever `hakios_p152_ready() && p1592_park.parked && !hakios_cpu_exit_mask`.
 - Triggers immediate `p1605_3b2_fast_tick(now)` inside `boost(now)` right after `p1592_idle_force_unpark()` so touch or interactive screen-wake unparks and sends `P1605_WAKE_UNPARK_SGI` in `< 1 ms` instead of waiting for window end.
 - Adds screen-OFF all-4-BIG PMU verification counter `off4=%u/%u` (`pmu_disp_off_all4_off_samples / pmu_disp_off_all4_samples`) to 30 s `p1605-3b2-stress:` logs and bumps `kern.hakios.p1605_psci3b2` to `version=8`.
+
+## P1605-v9 / P1606 (Active Thermal Relief: Safe Mali-G72 GPU DVS + Thermal BIG Core Cap with Per-Slot C2)
+- CI #51 (`putty-Ci51.log` + `putty-ci51-test-safari.log`, `7712682`) verified an **86-minute soak** of P1605-v8 (`t=1340..5193 s`, `att=785`, `rok=785/785`, `thits=785`, `err=0`, `to=0`, `rty=0`, `pmu4=4475/4475`, `off4=3235/3235`, `noncpu=0x10000f`, `0` panics / `0` resprings, steady `50.4-52.4 C` and `0 mA` battery drain during 54 min screen-OFF), while exposing active Safari YouTube 360p (`640x360` H.264, 20 fps) heating to **`87.0 C`** / `~4.1-4.3 W` (`BIG sum=160-248%`, `LITTLE sum=9-23%`, Mali-G72 locked at `950 mV` with `dvs=0` at `260 MHz` / `10-11%` busy).
+- **Step 1 -- Conservative Mali-G72 GPU DVS (`BUCK6`) coexisting with P1597/P12 `g3d_sleep`**:
+  - Enables `p1606_gpu_dvs_start()` on top of validated Samsung APM `G3D` (`DVFS 4`) voltages with `+37.5 mV` margin and a hard `700 mV` floor (`P1606_GPU_DVS_FLOOR_UV = 700000`, `P1606_GPU_DVS_MARGIN_UV = 37500`): `700 mV` (`0x40`) at `260/455 MHz`, `737.5 mV` (`0x46`) at `572 MHz`, `743.75 mV` (`0x47`) at `598 MHz` (`-250 mV` below fixed `950 mV`).
+  - Preserves 100% coexistence with P1597/P1547 screen-ON/OFF `g3d_sleep` (`!p1606_gpu_dvs_active` allowance in `p1547_gpu_ready_locked()`): always raises `BUCK6` back to `950 mV` before `g3d_off()` reset and during `g3d_power_on()`, then rebases to `gov_vsel()` on wake; fail-closed fallback to `950 mV` (`dvs=0`) on any rail error or GPU job fault.
+  - Logs `p1606-gpu-dvs: enabled=1 floor_mv=700 margin_uv=37500 ...` and per-OPP `B6OUT` mappings at boot, and reports live `target_mv` in `g3d-lab`.
+- **Step 2 -- Thermal BIG Core Cap + Per-Slot P1605 C2 (`armed` 4-bit mask)**:
+  - Caps recommended BIG cores (`p1606_therm_big_core_cap()`) using P1592's hysteresis-protected thermal ladder (`6 C` hysteresis, `20 s` hold): `L0/L1 (< 75 C) -> 4`, `L2/L3 (75-84 C) -> 2`, `L4 (>= 85 C) -> 1`, enforced across `decide_scion()`, `boost()`, and `boost_due()` so 20-30 fps video frames do not unpark thermally capped BIG slots or spin-wake `gov_thread`.
+  - Converts `hakios_p1605_3b2.armed` to a 4-bit per-slot mask via `p1605_want_big_c2_mask()` (`0xC` = `BIG2..BIG3` in hardware C2 `0x00010000` at L2/L3; `0xE` = `BIG1..BIG3` in C2 at L4; `0xF` = all-4 BIG in C2 when idle-parked screen-ON or screen-OFF).
+  - Adds `rec=%u` to 30 s `p1605-3b2-stress:` logs and bumps `kern.hakios.p1605_psci3b2` to `version=9` (`armed=0x%x`, `rec=%u`).
