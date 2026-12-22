@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`bdb03abf3052f178ea932e04fb852bc733de352b`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`bdfae3de8667f2287222fe8f4e5004fcbd57525d`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -39,3 +39,10 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 - CI #46 (`putty-Ci46.log`, `putty_Ci46-addon.log`) verified that `CPU_INFORM_C2 = 1` physically powers `BIG3` OFF (`0x880000`) and GICv2 SGI wakes APM to power `BIG3` back ON (`0x100f0f`), yet raw 36-bit `LowResetVectorBase_pa` (`0x8834ca000 > 4 GB`) recorded `hits=0`.
 - Allocates/maps one readback-verified 4 KB page at `tramp_pa < 0x100000000` (`kmem_alloc_contig` `< 4 GB`, fallback to unused `0xD7FFF000` `< 0xE0000000` via `ml_io_map_wcomb`), emits a 19-instruction AArch64 trampoline recording `hits`, `CurrentEL`, `MPIDR_EL1`, `SCTLR_EL1`, and `x0_in` into `tramp_pa + 0x80` before branching (`MOVZ/MOVK x16; BR x16`) to 64-bit `LowResetVectorBase_pa`, and passes `tramp_pa` as `PSCI_CPU_SUSPEND64` `entry_pa`.
 - Logs `p1605-3b2-tramp:`, tracks `tramp_hits` / `tramp_el` in `p1605-3b2-late:`, and bumps `kern.hakios.p1605_psci3b2` to `version=4`.
+
+## P1605-v5 (Step 1: Continuous BIG3-Only C2 Stress Test + Broadcast-Timer Wakeup + Circuit Breaker)
+- CI #47 (`putty_Ci47.log`) passed **3/3** BIG3 hardware C2 powerdown (`0x880000`) and warm-reset resume (`0x100f0f`, `tramp hits=3`, `el=0x4`, `x0=0xbffff024` sanitized to `0`, `mask=0xfe`, `last=7`, `fault=0`, BIG3 active on `cpus 0x78` in 4/4 post-C2 render windows).
+- Removes the 3-trial cap (`P1605_TRIAL_LIMIT = 0`) on `BIG3 (0x103)` ONLY while keeping every hard safety invariant (`C2 0x00010000` only, never LITTLE / `cpu 0` / cluster powerdown / `CPU_OFF`).
+- Replaces 1 s forced SGI nudging with natural C2 residency + 20-40 ms fast-loop `p1605_3b2_fast_tick(now)` software broadcast-timer (`rtcPop`) & unpark wakeup + ABA-safe 3 s wake-watchdog circuit breaker (`tripped=1`/`done=1` permanently on any `smc_err != 0` or 3 s wakeup timeout, with full diagnostic dump).
+- Saves and bit-exact restores BIG3 banked GIC-400 state (`GICD_IPRIORITYR0..7`, `GICD_ISENABLER0`, `GICC_PMR`, `GICC_BPR`) on every warm-reset resume.
+- Logs `p1605-3b2-stress:` every 30 s (`att`, `rok`, `iok`, `err`, `to`, `nat`, `tmr`, `unp`, `rty`, `pmu_off`, `thits`, `c2_ms`, `min/avg/max`) and bumps `kern.hakios.p1605_psci3b2` to `version=5`.
