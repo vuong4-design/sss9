@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`47951ac0638b488a83e7defa066254c01dd823e4`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`feab9761827a240c78c40076267a65fffcf52532`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -54,3 +54,9 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 - Per-core banked GIC-400 restore (`IPRIORITYR0..7`, `ISENABLER0`, `GICC_PMR`, `GICC_BPR`), per-core 20-40 ms broadcast-timer (`rtcPop`) + unpark wakeup + 3 s watchdog, and a global circuit breaker that immediately disarms C2 and wakes healthy sibling BIG cores if any core hits `smc_err != 0` or a 3 s timeout.
 - Emits 30 s `p1605-3b2-stress:` (with `pmu4=N/M` all-4-BIG `0x880000` verification and `noncpu=0x...`) + `p1605-3b2-c2ms:` per-core residency lines and bumps `kern.hakios.p1605_psci3b2` to `version=6`.
 - Keeps all safety invariants intact: strictly `BIG0..BIG3` (`cpu_id != 0`), never `cpu 0`, never LITTLE (`0x000..0x003`), never cluster powerdown/CPD (`CPU_INFORM_CPD=2` / `0x01010000` / `MAILBOX_APM2AP`), never `CPU_OFF`.
+
+## P1605-v7 (Hardening: Formal Reserved Trampoline Memory + Pre-C2 Integrity Check + LITTLE Governor Pinning)
+- CI #49 (`putty-Ci49.log` & `putty-Ci49-addon.log`, `47951ac`) validated all-4-BIG (`BIG0..BIG3`) hardware C2 powerdown (`att=67(11/10/3/43)`, `rok=66`, `iok=1`, `err=0`, `to=0`, `rty=0`, `thits=66`, `noncpu=0x10000f`, BIG die temperature dropped from `66.6 °C` to `58.0 °C`), while uncovering two concrete issues fixed in P1605-v7:
+  1. **Formal `< 4 GB` trampoline memory carve-out & integrity guard**: Replaces the undeclared hardcoded `0xD7FFF000` fallback inside `DPU_POOL0` with a formally declared 64 KB reserved region `EXYNOS9810_MEM_PSCI_TRAMP` (`0xD7FF0000..0xD8000000`) in `socs/exynos9810/include/hakios.exynos9810_mem.h` (shrinking `EXYNOS9810_MEM_DPU_POOL0_END` to `0xD7FF0000`, still 15.94 MB > 12 MB `SCAN_SLOT`, and excluded from XNU VM `exynos9810_extra_ram`). Enforces compile-time `_Static_assert` consistency across header and driver, fail-closed `p1605_tramp_reserved_valid()` validation before writing, and pre-C2 `p1605_tramp_intact()` verification of the 21-instruction trampoline + magic header before every C2 entry (tripping the global circuit breaker and logging `corrupt` on any mismatch).
+  2. **Fix 68 s / 154 s `cpufreq_gov` timer stall when `BIG0` enters C2**: `summary()` -> `measure_mhz(b)` previously ran `thread_bind(BIG0)` followed by `thread_bind(NULL)`, allowing `gov_thread`'s 40 ms `assert_wait_deadline` timer to sleep on `BIG0` right before `BIG0` entered C2. P1605-v7 pins `gov_thread` onto a LITTLE core (`p1605_3b2_pin_little()`) whenever BIG C2 is armed or active (`p1605_big_c2_busy()`), skips BIG `measure_mhz(b)` and `ocp_poll()` while BIG C2 is active, and saves/restores the caller's prior `thread_bind()` across `measure_mhz()` and `ocp_on_m3()`.
+- Bumps `kern.hakios.p1605_psci3b2` to `version=7` (adding `pin_lit` and `corrupt` telemetry) and keeps all safety invariants intact (core-only C2 `0x00010000` on `BIG0..BIG3` only; never `cpu 0`, never LITTLE, never CPD, never `CPU_OFF`).
