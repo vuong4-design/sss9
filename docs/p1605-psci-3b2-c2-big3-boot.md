@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`a0a0421511a61dde83a6673de36426f20f6c1202`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`cb440ae1d0542652f20a35706f2730f8ef508dc4`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -24,3 +24,8 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 - `p1605-3b2-meta: big3_cpu=6 phys=0x103 reset_match=1 entry_pa=0x8834ca000 resume_pa=0x8834cd000 bid_en0=0x... pmu_evt0=0x... pmu_before=0x.../0x100f0f mmio_err=0`
 - `p1605-3b2: trials=3 reset_ok=3 inline_ok=0 err=0 timeout=0 rc=0 pmu_c2=0x880000 noncpu_c2=0x10000f pmu_after=0x100f0f aff_c2=... sgi=... min=...us avg=...us max=...us`
 - Interactive verification after `p1605-3b2:`: touching/swiping shows `BIG3` (bit `0x40`) back in `fps: cpu: ... on cpus 0x78` and 0 panics.
+
+## P1605-v2 Fixes & Resume-Path Diagnostics
+- Fixed supervisor early-return when `want` drops while `in_c2 == 1` (`p1605_supervisor_step`).
+- Fixed wake-bridge cleanup to restore saved initial bits (`bid_en_before` / `pmu_evt_before`) instead of unconditionally clearing bit 3.
+- Added explicit `rc_valid` flag, multi-tick PMU snapshots (`pmu_t1`/`pmu_t3`/`pmu_t6`), read-only `cpu_inf0` (`0x1406087c`), and 7-stage warm-reset trace (`p1605-3b2-trace:`) plus `psci_smp_start_fault` readout (zero new MMIO writes).
