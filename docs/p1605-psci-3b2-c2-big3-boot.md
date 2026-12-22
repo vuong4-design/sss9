@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`bdfae3de8667f2287222fe8f4e5004fcbd57525d`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`47951ac0638b488a83e7defa066254c01dd823e4`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -46,3 +46,11 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 - Replaces 1 s forced SGI nudging with natural C2 residency + 20-40 ms fast-loop `p1605_3b2_fast_tick(now)` software broadcast-timer (`rtcPop`) & unpark wakeup + ABA-safe 3 s wake-watchdog circuit breaker (`tripped=1`/`done=1` permanently on any `smc_err != 0` or 3 s wakeup timeout, with full diagnostic dump).
 - Saves and bit-exact restores BIG3 banked GIC-400 state (`GICD_IPRIORITYR0..7`, `GICD_ISENABLER0`, `GICC_PMR`, `GICC_BPR`) on every warm-reset resume.
 - Logs `p1605-3b2-stress:` every 30 s (`att`, `rok`, `iok`, `err`, `to`, `nat`, `tmr`, `unp`, `rty`, `pmu_off`, `thits`, `c2_ms`, `min/avg/max`) and bumps `kern.hakios.p1605_psci3b2` to `version=5`.
+
+## P1605-v6 (Step 2: All 4 BIG Cores `BIG0..BIG3` Core-Only C2 Powerdown + Multi-Core Safety)
+- CI #48 (`putty-Ci48.log`, 427 s) passed **48/48** continuous `BIG3` C2 cycles (`rok=41`, `iok=7`, `err=0`, `to=0`, `rty=0`, `thits=41`, `pmu_off=229/229` at `0x880000`, `229.3 s` C2 residency, max `65.47 s` single sleep, BIG3 active in `46/49` post-C2 multi-frame render windows, 0 panics / 0 resprings).
+- Extends core-only C2 (`0x00010000`) to all 4 BIG cores (`BIG0..BIG3`, `MPIDR 0x100..0x103`, `slot 0..3`) using Samsung Exynos 9810 verified per-core `CPU_INFORM[4..7]` (`0x14060870 + 4*slot`) and `GRP2_INTR_BID_ENABLE` / `PMU_EVT_GRP2` bits (`1u << slot`), serialized by an IRQ-disabled atomic spinlock (`bridge_lock`).
+- Isolates per-core state in 64-byte cache-line-aligned `cores[4]` and upgrades the `< 4 GB` AArch64 trampoline to 21 multi-core-safe instructions writing each core's telemetry exclusively to `page + 0x80 + slot * 0x40` (`MPIDR_EL1 & 3`) before sanitizing `x0 = 0` and branching to `LowResetVectorBase_pa`.
+- Per-core banked GIC-400 restore (`IPRIORITYR0..7`, `ISENABLER0`, `GICC_PMR`, `GICC_BPR`), per-core 20-40 ms broadcast-timer (`rtcPop`) + unpark wakeup + 3 s watchdog, and a global circuit breaker that immediately disarms C2 and wakes healthy sibling BIG cores if any core hits `smc_err != 0` or a 3 s timeout.
+- Emits 30 s `p1605-3b2-stress:` (with `pmu4=N/M` all-4-BIG `0x880000` verification and `noncpu=0x...`) + `p1605-3b2-c2ms:` per-core residency lines and bumps `kern.hakios.p1605_psci3b2` to `version=6`.
+- Keeps all safety invariants intact: strictly `BIG0..BIG3` (`cpu_id != 0`), never `cpu 0`, never LITTLE (`0x000..0x003`), never cluster powerdown/CPD (`CPU_INFORM_CPD=2` / `0x01010000` / `MAILBOX_APM2AP`), never `CPU_OFF`.
