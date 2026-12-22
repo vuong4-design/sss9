@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`cbd54d8f30ca192de92fcecb4c54ef2d29a29df2`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`c44cb46db3de2599e45ca52386c13cfeb7a6da92`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -77,3 +77,9 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
   - Caps recommended BIG cores (`p1606_therm_big_core_cap()`) using P1592's hysteresis-protected thermal ladder (`6 C` hysteresis, `20 s` hold): `L0/L1 (< 75 C) -> 4`, `L2/L3 (75-84 C) -> 2`, `L4 (>= 85 C) -> 1`, enforced across `decide_scion()`, `boost()`, and `boost_due()` so 20-30 fps video frames do not unpark thermally capped BIG slots or spin-wake `gov_thread`.
   - Converts `hakios_p1605_3b2.armed` to a 4-bit per-slot mask via `p1605_want_big_c2_mask()` (`0xC` = `BIG2..BIG3` in hardware C2 `0x00010000` at L2/L3; `0xE` = `BIG1..BIG3` in C2 at L4; `0xF` = all-4 BIG in C2 when idle-parked screen-ON or screen-OFF).
   - Adds `rec=%u` to 30 s `p1605-3b2-stress:` logs and bumps `kern.hakios.p1605_psci3b2` to `version=9` (`armed=0x%x`, `rec=%u`).
+
+## P1605-v10 (Unlock Thermal BIG C2 >= 70 C + Bounded Samsung EL3 Inline-Abort Handling)
+- CI #52 (`putty-Ci52.log`, `cbd54d8f`, `t=1..697 s`, 0 panics / 0 resprings / 0 GPU faults) verified Step 1 GPU DVS (`p1606-gpu-dvs: enabled=1 floor_mv=700`, `dvs=1`, `off_count=7 / wake_count=6 / wake_fail=0`) and dropped steady Safari YouTube temperatures by **`-6.4 C` BIG / `-6.4 C` LIT / `-7.2 C` G3D** (`80.9 C` peak vs `87.0 C` in CI #51) and battery draw by **`-120 mA` / `~-0.5 W`** (`-354 mA` vs `-474 mA`) while raising median playback FPS from `20 -> 30 fps` (`0` lost), while exposing two bugs fixed in P1605-v10:
+  1. **Unlock thermal BIG C2 at `>= 70 C` (`p1605_p152_c2_ready()`)**: `hakios_p152_ready()` returns `0` whenever thermal state leaves `P152_NORMAL` (`>= 70 C`, `fps=30/20`), which left `armed=0` during the entire `t=391..678 s` hot video window (`att` frozen at `335` while `rec=2` and even `rec=0` until `big` cooled to `67.0 C`). P1605-v10 keeps pre-init gated on `hakios_p152_ready()` (`P152_NORMAL` + screen-ON), and once `mmio_ready == true`, keeps BIG C2 eligible across `RISING/WARM/HOT/CRITICAL` states (failing closed only on `P152_BLIND`), so thermally capped `BIG2..BIG3` (`rec=2`) and `BIG1..BIG3` (`rec=1`) actually enter hardware C2 `0x880000` during video playback.
+  2. **Bounded Samsung EL3 inline-abort handling (`p1605_smc_rc_action()`)**: At `t=687 s` during touch-wake ACPM transition (`598 -> 1066 MHz`), `BIG1` trial #14 returned inline from `smc #0` cleanly (`tramp hits=13`, `timeout=0`, `pmu_after=0x100f0f`) with non-standard vendor `x0 = 0xC0220000` (`-1071513600`), permanently tripping the global circuit breaker. P1605-v10 still trips immediately on standard ARM DEN0022 PSCI error codes (`-1..-9`), timeouts, and trampoline corruption, while treating isolated non-standard EL3 inline-abort codes as bounded transient aborts (falling back to WFI for that cycle, logging `p1605-3b2-abort:`, tracking `abt=%u`, and tripping only if consecutive aborts reach `3`).
+- Adds `abt=%u` to 30 s `p1605-3b2-stress:` logs and bumps `kern.hakios.p1605_psci3b2` to `version=10`.
