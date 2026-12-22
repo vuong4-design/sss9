@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`c44cb46db3de2599e45ca52386c13cfeb7a6da92`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`7d3011ad9b458a5de807e935cc9711d3922f029b`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -83,3 +83,17 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
   1. **Unlock thermal BIG C2 at `>= 70 C` (`p1605_p152_c2_ready()`)**: `hakios_p152_ready()` returns `0` whenever thermal state leaves `P152_NORMAL` (`>= 70 C`, `fps=30/20`), which left `armed=0` during the entire `t=391..678 s` hot video window (`att` frozen at `335` while `rec=2` and even `rec=0` until `big` cooled to `67.0 C`). P1605-v10 keeps pre-init gated on `hakios_p152_ready()` (`P152_NORMAL` + screen-ON), and once `mmio_ready == true`, keeps BIG C2 eligible across `RISING/WARM/HOT/CRITICAL` states (failing closed only on `P152_BLIND`), so thermally capped `BIG2..BIG3` (`rec=2`) and `BIG1..BIG3` (`rec=1`) actually enter hardware C2 `0x880000` during video playback.
   2. **Bounded Samsung EL3 inline-abort handling (`p1605_smc_rc_action()`)**: At `t=687 s` during touch-wake ACPM transition (`598 -> 1066 MHz`), `BIG1` trial #14 returned inline from `smc #0` cleanly (`tramp hits=13`, `timeout=0`, `pmu_after=0x100f0f`) with non-standard vendor `x0 = 0xC0220000` (`-1071513600`), permanently tripping the global circuit breaker. P1605-v10 still trips immediately on standard ARM DEN0022 PSCI error codes (`-1..-9`), timeouts, and trampoline corruption, while treating isolated non-standard EL3 inline-abort codes as bounded transient aborts (falling back to WFI for that cycle, logging `p1605-3b2-abort:`, tracking `abt=%u`, and tripping only if consecutive aborts reach `3`).
 - Adds `abt=%u` to 30 s `p1605-3b2-stress:` logs and bumps `kern.hakios.p1605_psci3b2` to `version=10`.
+
+## P1605-v11 / P1606-B (BIG C2 Wake-IRQ Attribution + Active Thermal Bus DVFS)
+- CI #53 (`puttyCi53.log`, `c44cb46d`, 34-min soak / 27-min continuous Safari YouTube playback, 0 panics / 0 resprings / 0 GPU faults / 0 lost frames) verified **165,873 continuous hardware C2 cycles** (`rok=162,679`, `iok=3,192`, `abt=0`, `err=0`, `to=0`, `rty=0`, `BIG3` `1,791/1,791 = 100.0%` PMU `0x880000` at 56.8 s/sleep, `BIG2` `1,751/1,780 = 98.4%`), dropping same-window YouTube BIG temp to **`74.9 C` avg / `76.8 C` peak** (`-8.6 / -10.2 C` vs CI #51) and battery draw to **`-283 mA` (`1.16 W`, `-191 mA / -0.76 W` vs CI #51)**, with 27-min steady-state plateau at `78.5 C` avg / `-309 mA`.
+- **Optimization A -- Per-Slot BIG C2 Wake-IRQ Attribution (`p1605-3b2-wakeirq:`)**:
+  - CI #53 revealed `BIG2` (`cpu 5`) woke naturally at `103-138 Hz` (`165,812` natural wakes) during `rec=2` while `BIG3` (`cpu 6`) slept 56.8 s/cycle (`28` wakes in 26.5 min) and render thread had `0/1607` samples on `cpu 5/6`.
+  - Hooks `hakios_p124_irq_observe()` in `xnu/files/cpu.c` to capture the very first acknowledged GIC INTID on each BIG core immediately after C2 exit (`p1605_record_wake_irq()`), classifying SGI/PPI/SPI and top-4 INTIDs in 30 s `p1605-3b2-wakeirq:` logs (while keeping `BIG2` in C2 so zero CI #53 savings are lost).
+- **Optimization B -- Active Thermal Bus Relief (`P1606-B`: `MIF 1014 / INT 336 / FSYS0 200`, `DISP 400` untouched)**:
+  - When screen-ON, non-touch (`fingers == 0`), not in static-screen deep idle (`!p1594_bus_st.scaled`), and thermally warm (`p1592_therm.level >= 2`, `>= 75 C` hysteresis-protected) for `4` quiet 1 s ticks (`p1606_active_bus_eval()`), steps bus rails under `p1594_bus_lock` in strict Samsung Exynos 9810 ECT MINLOCK order:
+    1. `MIF`: `1794 -> 1539 -> 1352 -> 1014 MHz` (`737.5 -> 600.0 mV`, `16.2 GB/s`, while `INT == 534 MHz`)
+    2. `INT`: `534 -> 336 MHz` (`793.75 -> 656.25 mV`, well above `178 MHz` ECT MINLOCK and stock 1080p30 MFC QoS)
+    3. `FSYS0`: `336 -> 200 MHz` (`725.0 -> 625.0 mV`)
+    4. `DISP`: untouched at `400 MHz` (zero DECON underrun risk).
+  - Does NOT thrash-wake on routine 20-30 fps DECON/Mali/MFC frames; immediately restores in strict ECT MINLOCK order (`FSYS0 -> 336`, `INT -> 534` first, then `MIF -> 1794`) on touch (`p1606_bus_wake_async()`), large UFS (`P96D_SRC_UFS`), cooling below L2, or handoff into P1594/P1596 static-screen deep idle (`676/178/200/134`), with fail-closed latch on any ACPM/FVP error.
+- Logs `p1606-bus: entered active thermal DVFS ...` / `restored awake DVFS ...` and bumps `kern.hakios.p1605_psci3b2` to `version=11` (`bus1606=...`).
