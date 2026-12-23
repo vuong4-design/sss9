@@ -2307,8 +2307,10 @@ jobs:
             strings userland/obj/cputop | grep -F 'p127141-cpu:' >/dev/null || { echo '::error::P127141 stale CPU attribution'; exit 1; }
             if [ "$GITHUB_REF_NAME" = 'fix/s9-p1605-psci-3b2-c2-big3-installer' ]; then
               strings userland/root/lib/libhakios.gl.dylib | grep -F 'p1607-gl-cls:' >/dev/null || { echo '::error::P1607 missing GL classifier witness'; exit 1; }
+              strings userland/root/lib/libhakios.gl.dylib | grep -F 'sseed=' >/dev/null || { echo '::error::P1607-v2 missing GL canonicalized/seed witness'; exit 1; }
               strings userland/root/bin/cputop | grep -F 'p1607-media-thr:' >/dev/null || { echo '::error::P1607 missing cputop media thread witness'; exit 1; }
               strings userland/root/lib/libhakios.media.dylib | grep -F 'p1607-mfc:' >/dev/null || { echo '::error::P1607 missing MFC telemetry witness'; exit 1; }
+              strings userland/root/lib/libhakios.media.dylib | grep -F 'io_wait=' >/dev/null || { echo '::error::P1607-v2 missing MFC copy wall/CPU/wait witness'; exit 1; }
               strings userland/root/lib/HakiosAudio.driver/HakiosAudio | grep -F 'p1607-audio:' >/dev/null || { echo '::error::P1607 missing Audio HAL telemetry witness'; exit 1; }
             fi
             strings userland/obj/poster_retry | grep -F 'p127141-poster:' >/dev/null || { echo '::error::P127141 stale poster guard'; exit 1; }
