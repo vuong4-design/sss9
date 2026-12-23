@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`51713f2afd3197ae7ed8382a4ef26422a7c1f130`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`81ad28987323e4fb3c414fdd973d94fb875dae37`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -97,3 +97,8 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
     4. `DISP`: untouched at `400 MHz` (zero DECON underrun risk).
   - Decoupled from routine 20-30 fps DECON/Mali/MFC frames, UFS/`var-flush` (`P96D_SRC_UFS`), and unrelated `p1594_bus_wake_worker` runs (`p1606_bus_wake_req` gated); immediately restores in strict ECT MINLOCK order (`INT -> 534` first, then `MIF -> 1794`) on touch (`p1606_bus_wake_async()`), cooling below L2, display off, or handoff into P1594/P1596 static-screen deep idle (`676/178/200/134`), with fail-closed latch on any ACPM/FVP error.
 - Logs `p1606-bus: entered active thermal DVFS ...` / `restored awake DVFS ...` and bumps `kern.hakios.p1605_psci3b2` to `version=11` (`bus1606=...`).
+
+## P1607-v1 (Telemetry-Only Build: Compositor Frame Classifier & `mediaserverd` CPU Attribution)
+- **Strictly identical kernel/policy to CI #57 (`51713f2`)**: zero diffs in `drivers/`, `xnu/`, `socs/`, and `profiles/` — C2, bus DVFS, CPU ceilings, and GPU DVS are unchanged so logs remain directly comparable to #57.
+- **Compositor frame classifier (`userland/src/s9_p1607_gl_diag.h`, `userland/src/eagl.c`)**: emits 5 s `p1607-gl-cls:` and `p1607-gl-draw:` lines partitioning every presented frame into new video (`vid`, distinguishing 1 vs 2+ distinct video `IOSurfaceID`s, duplicate uploads, and attach vs bind source), UI-only refills (`ui_only`), identical zero-refill repeats (`z_rep`), and UI-changed zero-refill redraws (`z_chg`, `zmask`, draw #19 metadata `d19=...`).
+- **`mediaserverd` & `backboardd` CPU attribution (`userland/src/cputop.c`, `mfc_decoder.c`, `audio_plugin.c`)**: adds `mediaserverd`, `backboardd`, and `MobileSafari` to `p141_focus()` (`p127141-cpu:`), emits 5 s top-5 `mediaserverd` thread deltas (`p1607-media-thr:`) on active load (`>= 10%`), logs 5 s MFC decode wrapper/NAL/ioctl/emit wall+CPU timing and non-suspending top-3 thread PC/LR snapshots (`p1607-mfc:`, `p1607-media-pc:`), and logs 5 s CoreAudio HAL `WriteMix` wall/write/thread-CPU counters (`p1607-audio:`), with zero new background threads or idle wakeups.

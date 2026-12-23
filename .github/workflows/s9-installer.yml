@@ -1640,6 +1640,9 @@ jobs:
                               python3 -B "$W/k/tools/tests/test-p1605-psci3b2-contract.py"
                               cc -std=c11 -O2 -UNDEBUG -Wall -Wextra -Werror "$W/k/tools/tests/test_s9_p1605_psci3b2.c" -o "$W/test_s9_p1605_psci3b2"
                               "$W/test_s9_p1605_psci3b2"
+                              python3 -B "$W/k/tools/tests/test-p1607-telemetry-contract.py"
+                              cc -std=c11 -O2 -UNDEBUG -Wall -Wextra -Werror "$W/k/tools/tests/test_s9_p1607_diag.c" -o "$W/test_s9_p1607_diag"
+                              "$W/test_s9_p1607_diag"
                               cp -- "$src/docs/p1605-psci-3b2-c2-big3-boot.md" "$out/"
                             fi
                           fi
@@ -2302,6 +2305,12 @@ jobs:
             done
             cmp userland/root/etc/rc.jobs userland/rc.jobs.rev141 || { echo '::error::P127141 stale boot jobs'; exit 1; }
             strings userland/obj/cputop | grep -F 'p127141-cpu:' >/dev/null || { echo '::error::P127141 stale CPU attribution'; exit 1; }
+            if [ "$GITHUB_REF_NAME" = 'fix/s9-p1605-psci-3b2-c2-big3-installer' ]; then
+              strings userland/root/lib/libhakios.gl.dylib | grep -F 'p1607-gl-cls:' >/dev/null || { echo '::error::P1607 missing GL classifier witness'; exit 1; }
+              strings userland/root/bin/cputop | grep -F 'p1607-media-thr:' >/dev/null || { echo '::error::P1607 missing cputop media thread witness'; exit 1; }
+              strings userland/root/lib/libhakios.media.dylib | grep -F 'p1607-mfc:' >/dev/null || { echo '::error::P1607 missing MFC telemetry witness'; exit 1; }
+              strings userland/root/lib/HakiosAudio.driver/HakiosAudio | grep -F 'p1607-audio:' >/dev/null || { echo '::error::P1607 missing Audio HAL telemetry witness'; exit 1; }
+            fi
             strings userland/obj/poster_retry | grep -F 'p127141-poster:' >/dev/null || { echo '::error::P127141 stale poster guard'; exit 1; }
             for marker in p127141-metal-cost: p127141-metal-producer:; do
               strings userland/obj/HakiosMetalVK.dylib | grep -F "$marker" >/dev/null || { echo "::error::P127141 missing Metal witness $marker"; exit 1; }
