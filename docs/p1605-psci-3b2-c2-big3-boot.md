@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`7d3011ad9b458a5de807e935cc9711d3922f029b`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`7eaa52dbc0de13eb4da1b9d81d0a42282b76005a`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -89,11 +89,11 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 - **Optimization A -- Per-Slot BIG C2 Wake-IRQ Attribution (`p1605-3b2-wakeirq:`)**:
   - CI #53 revealed `BIG2` (`cpu 5`) woke naturally at `103-138 Hz` (`165,812` natural wakes) during `rec=2` while `BIG3` (`cpu 6`) slept 56.8 s/cycle (`28` wakes in 26.5 min) and render thread had `0/1607` samples on `cpu 5/6`.
   - Hooks `hakios_p124_irq_observe()` in `xnu/files/cpu.c` to capture the very first acknowledged GIC INTID on each BIG core immediately after C2 exit (`p1605_record_wake_irq()`), classifying SGI/PPI/SPI and top-4 INTIDs in 30 s `p1605-3b2-wakeirq:` logs (while keeping `BIG2` in C2 so zero CI #53 savings are lost).
-- **Optimization B -- Active Thermal Bus Relief (`P1606-B`: `MIF 1014 / INT 336 / FSYS0 200`, `DISP 400` untouched)**:
-  - When screen-ON, non-touch (`fingers == 0`), not in static-screen deep idle (`!p1594_bus_st.scaled`), and thermally warm (`p1592_therm.level >= 2`, `>= 75 C` hysteresis-protected) for `4` quiet 1 s ticks (`p1606_active_bus_eval()`), steps bus rails under `p1594_bus_lock` in strict Samsung Exynos 9810 ECT MINLOCK order:
+- **Optimization B -- Active Thermal Bus Relief (`P1606-B`: `MIF 1014 / INT 336`, `FSYS0 336` & `DISP 400` untouched)**:
+  - When screen-ON, non-touch (`fingers == 0`), not in static-screen deep idle (`!p1594_bus_st.scaled`), and thermally warm (`p1592_therm.level >= 2`, `>= 75 C` hysteresis-protected) for `2` quiet 1 s ticks (`p1606_active_bus_eval()`), steps bus rails under `p1594_bus_lock` in strict Samsung Exynos 9810 ECT MINLOCK order:
     1. `MIF`: `1794 -> 1539 -> 1352 -> 1014 MHz` (`737.5 -> 600.0 mV`, `16.2 GB/s`, while `INT == 534 MHz`)
     2. `INT`: `534 -> 336 MHz` (`793.75 -> 656.25 mV`, well above `178 MHz` ECT MINLOCK and stock 1080p30 MFC QoS)
-    3. `FSYS0`: `336 -> 200 MHz` (`725.0 -> 625.0 mV`)
+    3. `FSYS0`: untouched at `336 MHz` (zero ACPM domain-6 writes; routine UFS I/O and 5 s `var-flush` run safely without waking `P1606-B`)
     4. `DISP`: untouched at `400 MHz` (zero DECON underrun risk).
-  - Does NOT thrash-wake on routine 20-30 fps DECON/Mali/MFC frames; immediately restores in strict ECT MINLOCK order (`FSYS0 -> 336`, `INT -> 534` first, then `MIF -> 1794`) on touch (`p1606_bus_wake_async()`), large UFS (`P96D_SRC_UFS`), cooling below L2, or handoff into P1594/P1596 static-screen deep idle (`676/178/200/134`), with fail-closed latch on any ACPM/FVP error.
+  - Decoupled from routine 20-30 fps DECON/Mali/MFC frames, UFS/`var-flush` (`P96D_SRC_UFS`), and unrelated `p1594_bus_wake_worker` runs (`p1606_bus_wake_req` gated); immediately restores in strict ECT MINLOCK order (`INT -> 534` first, then `MIF -> 1794`) on touch (`p1606_bus_wake_async()`), cooling below L2, display off, or handoff into P1594/P1596 static-screen deep idle (`676/178/200/134`), with fail-closed latch on any ACPM/FVP error.
 - Logs `p1606-bus: entered active thermal DVFS ...` / `restored awake DVFS ...` and bumps `kern.hakios.p1605_psci3b2` to `version=11` (`bus1606=...`).
