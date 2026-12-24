@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`c78111f2e5728d9df31740856817664488f16826`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`51b52e25d2d421cfb4d6f9be0d2fbdc92293ca68`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -122,3 +122,6 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 - **Zero kernel/driver changes vs CI #63 (`889c905`)**: standalone BOOT-only `boot.img` update with no USERDATA format required; all C2, bus DVFS, GPU DVS, Mali IRQ, MFC bulk copyout, thermal/charger, and `LOCKED_ARGS` policies remain identical.
 - **Priority #1 — Bypass D22 speaker-protection AudioUnits (`userland/src/s9_p1609_audio_opt.h`, `inject_media.c`, `build.sh`)**: interposes `AudioComponentInstanceNew` / `AudioUnitInitialize` / `AudioUnitSetProperty` and hooks ObjC `AUAudioUnit` inside `mediaserverd` to set `kAudioUnitProperty_BypassEffect = 1` on verified iOS 16.5 iPhone X speaker-protection AudioUnits (`'aufx'` + `'spp2'`/`'spp3'`/`'atsp'`/`'lsmg'` by `'appl'`, targeting `CLSPKernel_v5.cpp` / `libvDSP` burning ~`13.5%` of 1 core at `p97`), while preserving `AUVolume` (`'voli'`), `VirtualAudio` routing, headphones/mic/haptics, and kernel `hakios.guard.c`. Logs bounded `p1609-au:` 4CC inventory; reversible via boot-arg `spkdsp=1`.
 - **Priority #2 — Kernel `sys` & active-thread attribution (`userland/src/cputop.c`, `mfc_decoder.c`)**: emits zero-extra-syscall `p1609-sys:` (`mach`, `unix`, `faults`, `cow`, `sent`, `recv`, `csw`, `sys_us`) for `mediaserverd`, `WebKit.GPU`, `WebKit.WebContent`, `backboardd`, and `MobileSafari`, plus non-suspending active-only (non-sleeping) PC/LR scan `p1609-media-act:` inside `mediaserverd`.
+## P1609-v2 (Userland-Only: Full 15-Unit D22 Speaker Acoustic DSP Bypass)
+- **Zero kernel/driver changes vs CI #63 (`889c905`)**: standalone BOOT-only `boot.img` update with no USERDATA format required.
+- **Full D22 speaker acoustic DSP bypass (`userland/src/s9_p1609_audio_opt.h`, `inject_media.c`)**: extends `s9_p1609_should_bypass_speaker_au()` to the 11 remaining iPhone X (`D22`) speaker acoustic-modeling AudioUnits observed in CI #64 `p1609-au:` (`vben`, `mozs`, `rosh`, `tmst`, `vrq2`, `mstk`, `buzk`, `cfrk`, `plug`, `cdly`, `nbeq`) alongside `spp2`/`spp3`/`atsp`/`lsmg`, targeting the remaining `~12%` `libvDSP` CPU in `audio_IO(p97)`. Preserves `AUVolume` (`voli`), `AUDCBlocker` (`dccb`), `AUFixedGain` (`fxgn`), `AUHapticsProtection` (`happ`), `AUBeam2` (`bem2`), and kernel `hakios.guard.c`; reversible via boot-arg `spkdsp=1`.
