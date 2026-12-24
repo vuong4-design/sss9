@@ -2309,8 +2309,12 @@ jobs:
               strings userland/root/lib/libhakios.gl.dylib | grep -F 'p1607-gl-cls:' >/dev/null || { echo '::error::P1607 missing GL classifier witness'; exit 1; }
               strings userland/root/lib/libhakios.gl.dylib | grep -F 'sseed=' >/dev/null || { echo '::error::P1607-v2 missing GL canonicalized/seed witness'; exit 1; }
               strings userland/root/bin/cputop | grep -F 'p1607-media-thr:' >/dev/null || { echo '::error::P1607 missing cputop media thread witness'; exit 1; }
+              strings userland/root/bin/cputop | grep -F 'p1607-bb-thr:' >/dev/null || { echo '::error::P1607-v3 missing backboardd thread witness'; exit 1; }
+              strings userland/root/bin/cputop | grep -F 'p1607-wkgpu-thr:' >/dev/null || { echo '::error::P1607-v3 missing WebKit.GPU thread witness'; exit 1; }
+              strings userland/root/bin/cputop | grep -F 'p1607-wkweb-thr:' >/dev/null || { echo '::error::P1607-v3 missing WebKit.WebContent thread witness'; exit 1; }
               strings userland/root/lib/libhakios.media.dylib | grep -F 'p1607-mfc:' >/dev/null || { echo '::error::P1607 missing MFC telemetry witness'; exit 1; }
               strings userland/root/lib/libhakios.media.dylib | grep -F 'io_wait=' >/dev/null || { echo '::error::P1607-v2 missing MFC copy wall/CPU/wait witness'; exit 1; }
+              strings userland/root/lib/libhakios.media.dylib | grep -F 'geom=' >/dev/null || { echo '::error::P1607-v3 missing MFC stride geometry witness'; exit 1; }
               strings userland/root/lib/HakiosAudio.driver/HakiosAudio | grep -F 'p1607-audio:' >/dev/null || { echo '::error::P1607 missing Audio HAL telemetry witness'; exit 1; }
             fi
             strings userland/obj/poster_retry | grep -F 'p127141-poster:' >/dev/null || { echo '::error::P127141 stale poster guard'; exit 1; }
