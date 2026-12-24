@@ -125,3 +125,13 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 ## P1609-v2 (Userland-Only: Full 15-Unit D22 Speaker Acoustic DSP Bypass)
 - **Zero kernel/driver changes vs CI #63 (`889c905`)**: standalone BOOT-only `boot.img` update with no USERDATA format required.
 - **Full D22 speaker acoustic DSP bypass (`userland/src/s9_p1609_audio_opt.h`, `inject_media.c`)**: extends `s9_p1609_should_bypass_speaker_au()` to the 11 remaining iPhone X (`D22`) speaker acoustic-modeling AudioUnits observed in CI #64 `p1609-au:` (`vben`, `mozs`, `rosh`, `tmst`, `vrq2`, `mstk`, `buzk`, `cfrk`, `plug`, `cdly`, `nbeq`) alongside `spp2`/`spp3`/`atsp`/`lsmg`, targeting the remaining `~12%` `libvDSP` CPU in `audio_IO(p97)`. Preserves `AUVolume` (`voli`), `AUDCBlocker` (`dccb`), `AUFixedGain` (`fxgn`), `AUHapticsProtection` (`happ`), `AUBeam2` (`bem2`), and kernel `hakios.guard.c`; reversible via boot-arg `spkdsp=1`.
+
+## P1609-v3 (CI #66, kernel `3adfc17`)
+- **Goal**: Restore working hardware/Control Center speaker volume control while retaining CI #65's `-12.7%` `audio_IO` / `-15.9%` `mediaserverd` CPU reduction.
+- **Root cause (CI #65 `putty-Ci65.log` + iOS 16.5 `AudioToolbox` / `libAudioDSP.dylib`)**:
+  - CI #65 cut `audio_IO(p97)` from `13.84% -> 1.11%` and 4-proc CPU from `118.27% -> 98.97%` at full `fps=30`, but pinned `abox` `peak_in` to `32768` (0 dBFS max) with non-functional volume buttons.
+  - `AudioToolbox` (`MEMixerChannel.cpp`) applies `system volume %f dB` via `kAUVariableEQV2Param_PreGainDB` on `'vrq2'` (`AUVariableEQV2`), and `'plug'` (`AUEarPlug`) is a `0%`-CPU linear `Initial Level (dB)` / `Ramp Time` mute-attenuator (`0/14` CI #64 `libAudioDSP` PC hits in `vrq2`/`plug`).
+- **Change (BOOT-only `boot.img`, NO `USERDATA` format, 0 kernel/driver changes vs CI #63)**:
+  - Keep `'vrq2'` (`AUVariableEQV2`) and `'plug'` (`AUEarPlug`) active (`bypass=0`) alongside `'voli'`, `'dccb'`, `'fxgn'`, `'happ'`, `'bem2'`, and kernel `hakios.guard.c`.
+  - Continue bypassing the 13 heavy D22 speaker protection & acoustic-modeling AUs (`spp2`, `spp3`, `atsp`, `lsmg`, `vben`, `mozs`, `rosh`, `tmst`, `mstk`, `buzk`, `cfrk`, `cdly`, `nbeq`); reversible anytime via `spkdsp=1`.
+  - Boot witness: `p1609-audio-dsp: bypass_spk_prot=1 mode=d22_spk_chain targets=13 keep=voli,vrq2,plug,dccb,fxgn,happ,bem2 guard=kernel_hakios_guard`.
