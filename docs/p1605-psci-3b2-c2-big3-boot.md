@@ -2,7 +2,7 @@
 
 Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444a`).
 
-- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`819ee245f2faa759306df0f2ddf7c7a204bafeb5`)
+- **Kernel branch**: `vuong4-design/s-kernel` @ `s9/p1605-psci-3b2-c2-big3` (`ddf05350ac9e3018700e71b8e9f6272a13c7d35d`)
 - **Installer branch**: `vuong4-design/sss9` @ `fix/s9-p1605-psci-3b2-c2-big3-installer`
 - **Payload**: `scion-starlte-p1605-psci-3b2-c2-big3-boot-only.img` (BOOT partition only; reuses installed `#26` `SYSTEM` and existing `USERDATA`)
 - **Receipt**: `P1605-PSCI-3B2-C2-BIG3-BOOT-ONLY.json`
@@ -110,3 +110,7 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
 - **Strictly identical kernel/policy to CI #57 (`51713f2`) / #59 / #60**: zero diffs in `drivers/`, `xnu/`, `socs/`, `profiles/`, and `LOCKED_ARGS`; BOOT-only image (`boot.img`) update with no USERDATA format required.
 - **Multi-process per-thread CPU attribution (`userland/src/cputop.c`)**: generalizes `p1607_proc_threads()` on the existing 5 s `cputop` tick (zero extra wakeups) to emit `p1607-media-thr:` (expanded to top-10 threads), `p1607-bb-thr:` (`backboardd`, top-8), `p1607-wkgpu-thr:` (`com.apple.WebKit.GPU`, top-8), and `p1607-wkweb-thr:` (`com.apple.WebKit.WebContent`, top-8), including `new_n`/`new_ms` for newly spawned short-lived threads.
 - **MFC pixel-buffer stride geometry (`userland/src/mfc_decoder.c`)**: logs `geom=%ux%u:%u/%u` (`w x h : y_stride / uv_stride`) in `p1607-mfc:` to verify offline whether VideoToolbox's pool matches `I.stride` for safe bulk-plane `copyout`.
+## P1608-v1 (Userland-Only Optimizations: Panfrost GL Flush Coalescing / Fence Skip & 1 Hz Unrequested Mag HID Thinning)
+- **Strictly identical kernel/policy to CI #57/#59/#60/#61 (`51713f2`)**: zero diffs in `drivers/`, `xnu/`, `socs/`, `profiles/`, and `LOCKED_ARGS`; standalone BOOT-only `boot.img` update with no USERDATA format required.
+- **Panfrost GL compositor flush coalescing & freedreno-only fence skip (`userland/src/s9_p1608_opt.h`, `userland/src/eagl.c`)**: on OSMesa/Panfrost, defers `my_glFlush()`'s pre-blit `glFlush()` until after `target_to_surface()` (`glBlitFramebuffer` to `mirror`) so each frame submits once (`flush_n` `2.00 -> 1.00/frame`), and skips the freedreno submit-merging `glFenceSync`+`glClientWaitSync(FLUSH,0)`+`glDeleteSync` workaround on Panfrost (`fence_n` `1.00 -> 0/frame`, with `glsync=1` override and non-Panfrost paths preserved).
+- **Unrequested magnetometer userland HID dispatch thinning (`userland/src/s9_p1608_opt.h`, `userland/src/inject.c`)**: when no iOS client sets `ReportInterval` (`interval_us < 0`), thins userland `IOHIDEventCreateCompassEvent` dispatch from `50 Hz` (`20 ms`) to `1 Hz` (`1,000,000 us`) without altering `p1554_period()` or sending any `SSP_CHANGE_DELAY` over shared BCM4775 SPI; explicit `ReportInterval > 0` immediately delivers at requested rate.

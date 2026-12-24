@@ -2316,6 +2316,8 @@ jobs:
               strings userland/root/lib/libhakios.media.dylib | grep -F 'io_wait=' >/dev/null || { echo '::error::P1607-v2 missing MFC copy wall/CPU/wait witness'; exit 1; }
               strings userland/root/lib/libhakios.media.dylib | grep -F 'geom=' >/dev/null || { echo '::error::P1607-v3 missing MFC stride geometry witness'; exit 1; }
               strings userland/root/lib/HakiosAudio.driver/HakiosAudio | grep -F 'p1607-audio:' >/dev/null || { echo '::error::P1607 missing Audio HAL telemetry witness'; exit 1; }
+              strings userland/root/lib/libhakios.gl.dylib | grep -F 'p1608-gl:' >/dev/null || { echo '::error::P1608-v1 missing Panfrost GL optimization witness'; exit 1; }
+              strings userland/root/lib/libhakios.dylib | grep -F 'p1608-mag:' >/dev/null || { echo '::error::P1608-v1 missing magnetometer HID thinning witness'; exit 1; }
             fi
             strings userland/obj/poster_retry | grep -F 'p127141-poster:' >/dev/null || { echo '::error::P127141 stale poster guard'; exit 1; }
             for marker in p127141-metal-cost: p127141-metal-producer:; do
