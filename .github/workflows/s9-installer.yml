@@ -2069,7 +2069,7 @@ jobs:
                 diag_lock=devices/starlte/tools/p1605-psci-3b2-c2-big3-kernel.sha
                 [ "$(git rev-parse HEAD)" = "$(tr -d '\r\n' < "$diag_lock")" ] ||
                   { echo '::error::P1605 linked kernel source lock mismatch'; exit 1; }
-                for marker in p1596_mif_switch_v2 'p1596-gpu-shadow:' 'p1601-shub:' 'p1601-gpu:' 'p1602-touch:' 'p1603-touch:' 'p1603-lit455:' 'p1603-psci:' 'p1605-3b2:' 'p1605-3b2-meta:'; do
+                for marker in p1596_mif_switch_v2 'p1596-gpu-shadow:' 'p1601-shub:' 'p1601-gpu:' 'p1602-touch:' 'p1603-touch:' 'p1603-lit455:' 'p1603-psci:' 'p1605-3b2:' 'p1605-3b2-meta:' 'p1608-mali-irq:' 'p1608-mfc:'; do
                   grep -aFq "$marker" hakios-kernel || { echo "::error::P1605 linked kernel missing $marker"; exit 1; }
                 done
               fi
