@@ -88,7 +88,7 @@ class CloudLogs(unittest.TestCase):
             self.assertNotIn(secret, json.dumps([events, summary]))
 
 
-IPA = Path(__file__).resolve().parent / "build" / "S9Check-v1.2.ipa"
+IPA = Path(__file__).resolve().parent / "build" / "S9Check-v1.3.ipa"
 
 
 @unittest.skipUnless(IPA.exists(), "build the local IPA to run packaging checks")
@@ -100,7 +100,7 @@ class Package(unittest.TestCase):
                                                          "Payload/S9Check.app/S9Check"])
             plist = plistlib.loads(archive.read("Payload/S9Check.app/Info.plist"))
             self.assertEqual(plist["CFBundleIdentifier"], "org.hakios.tools.s9check")
-            self.assertEqual((plist["CFBundleShortVersionString"], plist["CFBundleVersion"]), ("1.2", "3"))
+            self.assertEqual((plist["CFBundleShortVersionString"], plist["CFBundleVersion"]), ("1.3", "4"))
             self.assertEqual(plist["MinimumOSVersion"], "16.5")
             self.assertIs(plist["S9CloudKitProvisioned"], False)
             binary = "Payload/S9Check.app/" + plist["CFBundleExecutable"]
@@ -117,7 +117,9 @@ class Package(unittest.TestCase):
                      b"privateCloudDatabase", b"saveRecord:completionHandler:",
                      b"fetchRecordWithID:completionHandler:", b"deleteRecordWithID:completionHandler:",
                      b"S9CheckProbe", b"initForExportingURLs:asCopy:", b"s9check/1",
-                     b"dataWithJSONObject:options:error:"):
+                     b"dataWithJSONObject:options:error:", b"S9Check-history-v1.json", b"s9check-diff/1",
+                     b"S9HistoryList", b"S9Detail", b"showHistory", b"changesFrom:", b"confirmClear",
+                     b"jsonLinesForArchive:", b"openSelection", b"record:"):
             self.assertTrue(name in data, name)
         for name in (b"generateKeyWithCompletionHandler:", b"generateTokenWithCompletionHandler:",
                      b"SecItemUpdate", b"kSecAttrAccessGroup", b"kSecMatchLimitAll",

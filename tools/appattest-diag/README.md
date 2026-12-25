@@ -1,14 +1,15 @@
-# S9 Check 1.2 trên HakiOS 16.5
+# S9 Check 1.3 trên HakiOS 16.5
 
-Ứng dụng độc lập cho Galaxy S9, bản 1.2 (build 3). P1 và P2 tiếp tục kiểm tra
+Ứng dụng độc lập cho Galaxy S9, bản 1.3 (build 4). P1 và P2 tiếp tục kiểm tra
 App Attest, DeviceCheck và nhật ký ứng dụng. P3–P6 bổ sung iCloud và phép thử
 Keychain cục bộ. P7 kiểm tra ghi và đọc lại một mục thử trong container riêng
-được cấp quyền. P8 xuất JSONL ngay trên máy hoặc gộp log trên máy tính. S9 Check
-không yêu cầu mật khẩu hay tự đăng nhập. Giữ nguyên kernel, boot-args và installer.
+được cấp quyền. P8 xuất JSONL ngay trên máy hoặc gộp log trên máy tính. P9 giữ
+lịch sử cục bộ. P10 so sánh hai lần kiểm tra trên máy hoặc từ hai báo cáo JSONL.
+S9 Check không yêu cầu mật khẩu hay tự đăng nhập. Giữ nguyên kernel, boot-args và installer.
 
 ## Chạy trên máy
 
-1. Dùng gói `build/S9Check-v1.2.ipa` của công cụ này. Nếu bản HakiOS hiện tại đã có
+1. Dùng gói `build/S9Check-v1.3.ipa` của công cụ này. Nếu bản HakiOS hiện tại đã có
    trình cài IPA, chuyển gói lên máy và cài theo [hướng dẫn của dự án](../../docs/IPA.md).
    Gói dành cho HakiOS, không có hồ sơ cấp phép của Apple. Không cần flash lại.
 2. Mở **S9 Check**. Sáu phép kiểm tra chạy song song, mỗi phép đợi tối đa 6 giây.
@@ -17,7 +18,8 @@ không yêu cầu mật khẩu hay tự đăng nhập. Giữ nguyên kernel, boo
    Bản HakiOS độc lập không có quyền CloudKit sẽ hiển thị lý do bỏ qua thay cho nút.
 4. Nhấn **Xuất JSONL** để lưu tệp hoặc sao chép JSONL. Nút **Sao chép**
    vẫn xuất định dạng văn bản của bản trước.
-   Chọn **Kiểm tra lại** để thực hiện một lần mới. Nếu một lời gọi bị treo,
+5. Chọn **Lịch sử và so sánh** để xem các lần đã lưu trên S9.
+   Chọn **Kiểm tra lại** ở màn hình chính để thực hiện một lần mới. Nếu một lời gọi bị treo,
    đóng hẳn ứng dụng và mở lại để tránh chồng thêm các lời gọi chưa trả về.
 
 | Kết quả | Cách hiểu |
@@ -95,7 +97,7 @@ Không đặt thông tin tài khoản hay hồ sơ ký vào Git.
 
 ## P8 · Xuất JSONL
 
-Mỗi lần **Kiểm tra lại** bắt đầu một báo cáo mới. Lưu báo cáo trước khi chạy lại.
+Mỗi lần **Kiểm tra lại** bắt đầu một báo cáo mới. Xuất riêng những lần cần giữ lâu dài.
 Chọn **Xuất JSONL → Lưu tệp…** để chọn nơi lưu bằng trình chọn tài liệu iOS.
 Nếu máy chưa có ứng dụng Tệp hoặc trình chọn không mở được, dùng **Sao chép JSONL**
 và dán vào tệp UTF-8. Ứng dụng không tự gửi báo cáo đi.
@@ -106,6 +108,60 @@ P7. Dòng cuối `summary` chứa phiên bản, thời gian UTC, số dòng từ
 từng phép kiểm tra và trạng thái P7. Báo cáo không chứa tên tài khoản, định danh
 thiết bị, giá trị thử, ID bản ghi, token hoặc nội dung lỗi gốc.
 
+## P9 · Lịch sử trên S9
+
+Khi đã có sáu kết quả, hai trạng thái nhật ký và kết quả P7, ứng dụng tự lưu
+báo cáo đã lọc, kể cả khi P7 chưa chạy hoặc chưa được cấp quyền. Nếu chạy P7
+ngay sau đó, kết quả cập nhật cùng mục trong lịch sử. Hai lần bắt đầu trong
+cùng một giây vẫn có hai mục riêng.
+
+- Chọn **Lịch sử và so sánh**, đánh dấu một lần, rồi chọn **Xem kết quả**.
+  **Xuất JSONL** tại đây xuất báo cáo của lần đã chọn theo định dạng `s9check/1`.
+  Thời điểm bắt đầu được giữ nguyên. Thời điểm xuất được cập nhật.
+- Ứng dụng giữ 10 lần gần nhất theo thứ tự chạy trong tệp
+  `S9Check-history-v1.json` ở thư mục Caches của ứng dụng. Mỗi lần ghi thay
+  cả tệp bằng thao tác nguyên tử. Hệ thống có thể dọn bộ nhớ đệm.
+- Nếu không đọc được tệp cũ, ứng dụng giữ các lần mới trong bộ nhớ và tránh
+  ghi đè dữ liệu cũ. Nếu gặp cảnh báo lưu, hãy xuất báo cáo trước khi đóng.
+  Để đặt lại, chọn **Xóa hết** và xác nhận. Thao tác này chỉ xóa lịch sử
+  trong ứng dụng. Kết quả đang mở và các bản đã xuất vẫn còn.
+- Lịch sử bắt đầu từ khi chạy v1.3. Báo cáo v1.2 đã xuất có thể được so sánh
+  trên máy tính. Ứng dụng không nhập tệp từ ngoài vào lịch sử.
+
+## P10 · So sánh hai lần kiểm tra
+
+Trên S9, chọn **Lịch sử và so sánh**, đánh dấu hai lần rồi nhấn **So sánh hai lần**.
+Ứng dụng dùng lần chạy trước làm mốc, kể cả khi chọn lần mới trước. Chạm lại
+một mục để bỏ chọn. Màn hình chỉ hiện các mục thay đổi. **Xuất JSONL** từ đây
+lưu hoặc sao chép phần chênh lệch.
+
+Trên máy tính, dùng Python 3.10 trở lên. Đặt hai báo cáo gốc do ứng dụng xuất
+cạnh gói so sánh, truyền đường dẫn theo thứ tự trước rồi sau.
+
+```powershell
+python .\S9Check-compare-v1.3.pyz .\before.jsonl .\after.jsonl -o .\diff.jsonl
+```
+
+Từ mã nguồn trong thư mục công cụ, lệnh tương đương là
+`python compare.py before.jsonl after.jsonl -o diff.jsonl`. Bỏ `-o` để in ra
+màn hình. Tệp đích phải chưa tồn tại. Hai tệp đầu vào phải là báo cáo ứng dụng
+`s9check/1` đầy đủ, mỗi tệp tối đa 64 KiB. Không dùng log USB, báo cáo gộp từ
+`collect.py` hoặc kết quả so sánh làm đầu vào. Công cụ tính lại số sự kiện và
+trạng thái từ các dòng dữ liệu, kiểm tra với dòng tổng kết và từ chối báo cáo
+không nhất quán.
+
+Mỗi dòng `change` có tên mục `field`, giá trị `before` và `after`. Chỉ so sánh
+trạng thái, mã số, số lỗi không có mã và danh sách mã lỗi của từng dịch vụ.
+Giữ số lần lặp từng mã, bỏ qua thứ tự dòng, phiên bản và chênh lệch thời gian.
+Thay đổi số lỗi quan sát được có thể do mức độ truy cập nhật ký khác nhau.
+
+- Có chín mục cơ bản và tối đa năm bước P7. Bước chưa xuất hiện ở cả hai
+  lần được bỏ qua. Nếu chỉ một lần có bước đó, phía còn lại ghi `null`.
+- Dòng `summary` cuối theo định dạng `s9check-diff/1` chứa mốc thời gian UTC,
+  phiên bản của hai lần và số mục `compared`, `changed`, `unchanged`. Khi
+  `changed=0` chỉ có dòng tổng kết. Hai lần gặp cùng lỗi cũng có thể cho kết
+  quả này. Hãy xem từng báo cáo để đánh giá tình trạng của dịch vụ.
+
 ## Đọc log trên máy tính
 
 Dùng Python 3.10+ từ thư mục chứa tài liệu này. Không cần cài thư viện ngoài.
@@ -113,7 +169,7 @@ Dùng Python 3.10+ từ thư mục chứa tài liệu này. Không cần cài th
 Ví dụ PowerShell tại workspace xnu-s9
 
 ```powershell
-Set-Location D:\sss9\_s9_cloudkit_sync\tools\appattest-diag
+Set-Location D:\sss9\_s9_check_v13\tools\appattest-diag
 python .\collect.py --log D:\sss9\logs\putty-Ci63.log
 python .\collect.py --log .\build\copied.txt -o .\build\report.jsonl
 python .\collect.py --log .\build\run.jsonl -o .\build\filtered.jsonl
@@ -163,18 +219,22 @@ Từ PowerShell tại máy xnu-s9, dùng SDK và compiler có sẵn trong worksp
 
 ```powershell
 Set-Location D:\sss9
-wsl.exe -d Ubuntu-22.04 --exec python3 _s9_cloudkit_sync/tools/appattest-diag/build.py --sdk _p1596_offline_toolchain/sdk/iPhoneOS16.5.sdk --cc _p1596_offline_toolchain/compiler/linux/iphone/bin/clang
-python -m unittest discover -v -s _s9_cloudkit_sync/tools/appattest-diag
-wsl.exe -d Ubuntu --exec bash -c 'set -eu; cd _s9_cloudkit_sync/tools/appattest-diag; mkdir -p build; export TMPDIR=$PWD/build; cc -std=c11 -Wall -Wextra -Werror -pedantic test_policy.c -o build/test_policy; ./build/test_policy; cc -std=c11 -Wall -Wextra -Werror -pedantic test_sync.c -o build/test_sync; ./build/test_sync'
+wsl.exe -d Ubuntu-22.04 --exec python3 _s9_check_v13/tools/appattest-diag/build.py --sdk _p1596_offline_toolchain/sdk/iPhoneOS16.5.sdk --cc _p1596_offline_toolchain/compiler/linux/iphone/bin/clang
+python -m unittest discover -v -s _s9_check_v13/tools/appattest-diag
+wsl.exe -d Ubuntu --exec bash -c 'set -eu; cd _s9_check_v13/tools/appattest-diag; mkdir -p build; export TMPDIR=$PWD/build; for t in policy sync history; do cc -std=c11 -pedantic -Wall -Wextra -Werror test_$t.c -o build/test_$t; ./build/test_$t; done'
+wsl.exe -d Ubuntu --exec bash -c 'set -eu; cd _s9_check_v13/tools/appattest-diag; export TMPDIR=$PWD/build; S9_HISTORY_TEST=$PWD/build/test_history python3 -m unittest discover -v'
 ```
 
 Ở bản checkout khác, chạy `python3 build.py --cc /path/to/clang --sdk /path/to/iPhoneOS16.5.sdk`
 trong thư mục này bằng bộ công cụ iOS có linker tương ứng. Kiểm tra gói chỉ
 cho phép Mach-O arm64 iOS 16.5, kiểm tra liên kết Security và liên kết yếu với
-CloudKit, DeviceCheck, OSLog. File IPA và log cục bộ trong `build/` được loại
+CloudKit, DeviceCheck, OSLog. IPA, công cụ `.pyz` và log trong `build/` được loại
 khỏi Git. Chạy bộ test Python sau khi build để kiểm tra cả gói IPA. Test C11
 dùng dữ liệu giả lập để kiểm tra trạng thái tài khoản, trình tự thao tác và
-các trường hợp dọn dẹp Keychain cùng 14 kịch bản P7. Không dùng tài khoản thật trong các test này.
+các trường hợp dọn dẹp Keychain cùng 14 kịch bản P7. Test lịch sử kiểm tra giới
+hạn 10 lần, cập nhật P7, phát hiện dữ liệu không đầy đủ và so sánh mã lỗi.
+Biến `S9_HISTORY_TEST` trỏ tới chương trình C để đối chiếu các mục thay đổi
+giữa Python và mã dùng trong ứng dụng. Các bài test dùng dữ liệu giả lập.
 
 ### Kiểm tra trực tiếp sau khi cài
 
@@ -186,6 +246,10 @@ các trường hợp dọn dẹp Keychain cùng 14 kịch bản P7. Không dùng
 - Dán bản ghi vào file UTF-8, đọc bằng `collect.py`, đối chiếu trạng thái với UI.
 - Đọc log USB cùng thời điểm nếu có. Ghi riêng trạng thái dịch vụ, mã lỗi thực tế
   và trường hợp chưa quan sát được dữ liệu.
+- Chạy lại, chọn hai lần trong lịch sử rồi xuất từng báo cáo và phần chênh lệch.
+  So sánh trên máy tính với cùng thứ tự trước, sau. Đối chiếu các trường JSON.
+- Mở lại ứng dụng, kiểm tra mục mới nhất, thử **Hủy** và **Xóa hết** khi đã
+  lưu các tệp cần giữ. Đảm bảo báo cáo đang mở vẫn xuất được.
 - Đóng và mở lại ứng dụng để kiểm tra khả năng chạy lặp. Khi cần gỡ, chỉ gỡ
   ứng dụng S9 Check, bundle ID `org.hakios.tools.s9check`.
 

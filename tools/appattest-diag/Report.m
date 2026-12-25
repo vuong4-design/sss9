@@ -60,24 +60,39 @@ static NSString *Marker(NSDictionary *row) {
     return [lines componentsJoinedByString:@"\n"];
 }
 
+- (NSDictionary *)archive {
+    NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    return @{@"started":_started, @"version":version ?: @"unknown", @"rows":[_rows copy]};
+}
+
 - (NSData *)jsonLines {
+    return [S9Report jsonLinesForArchive:self.archive];
+}
+
++ (NSData *)jsonLinesForArchive:(NSDictionary *)archive {
+    NSArray *rows = archive[@"rows"];
     NSMutableDictionary *counts = [@{@"probe":@0, @"log":@0, @"log_entry":@0, @"sync":@0} mutableCopy];
     NSMutableDictionary *states = [NSMutableDictionary dictionary];
     NSMutableDictionary *logs = [NSMutableDictionary dictionary];
     NSString *sync = @"not_run";
-    for (NSDictionary *row in _rows) {
+    for (NSDictionary *row in rows) {
         NSString *event = row[@"event"], *key = row[@"api"];
         counts[event] = @([counts[event] unsignedIntegerValue] + 1);
         if ([event isEqualToString:@"probe"]) states[key] = row[@"state"];
         if ([event isEqualToString:@"log"]) logs[key] = row[@"state"];
         if ([event isEqualToString:@"sync"] && [key isEqualToString:@"result"]) sync = row[@"state"];
     }
-    NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-    NSDictionary *summary = @{@"event":@"summary", @"schema":@"s9check/1", @"version":version ?: @"unknown",
-                              @"started":_started, @"exported":[_utc stringFromDate:[NSDate date]],
+    NSString *exported = [[NSISO8601DateFormatter new] stringFromDate:[NSDate date]];
+    NSDictionary *summary = @{@"event":@"summary", @"schema":@"s9check/1", @"version":archive[@"version"],
+                              @"started":archive[@"started"], @"exported":exported,
                               @"counts":counts, @"probes":states, @"logs":logs, @"sync":sync};
+    return S9JSONLines([rows arrayByAddingObject:summary]);
+}
+@end
+
+NSData *S9JSONLines(NSArray<NSDictionary *> *rows) {
     NSMutableData *data = [NSMutableData data];
-    for (NSDictionary *row in [_rows arrayByAddingObject:summary]) {
+    for (NSDictionary *row in rows) {
         NSData *line = [NSJSONSerialization dataWithJSONObject:row options:NSJSONWritingSortedKeys error:nil];
         if (!line) return nil;
         [data appendData:line];
@@ -85,4 +100,3 @@ static NSString *Marker(NSDictionary *row) {
     }
     return data;
 }
-@end

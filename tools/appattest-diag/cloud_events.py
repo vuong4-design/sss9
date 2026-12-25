@@ -1,4 +1,4 @@
-"""S9 Check 1.2. Parse a closed set of fields, never return raw OS log text."""
+"""S9 Check 1.3. Parse a closed set of fields, never return raw OS log text."""
 import re
 
 EVENTS = ("cloud_probe", "cloud_log", "cloud_error", "cloud_service",

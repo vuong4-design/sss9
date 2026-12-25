@@ -8,4 +8,8 @@
 - (void)addLogRows:(NSArray<NSDictionary *> *)rows;
 - (NSString *)plainText;
 - (NSData *)jsonLines;
+- (NSDictionary *)archive;
++ (NSData *)jsonLinesForArchive:(NSDictionary *)archive;
 @end
+
+NSData *S9JSONLines(NSArray<NSDictionary *> *rows);

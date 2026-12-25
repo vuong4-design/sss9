@@ -1,4 +1,4 @@
-"""Build only the S9Check app for a HakiOS userland with the existing IPA installer."""
+"""Build the standalone S9Check IPA and portable Python report comparator."""
 import argparse
 import hashlib
 import os
@@ -13,12 +13,12 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "build"
 APP = "S9Check"
 BUNDLE = "org.hakios.tools.s9check"
-VERSION = "1.2"
+VERSION = "1.3"
 SOURCES = ("main.m", "AppLog.m", "CloudCheck.m", "CloudLog.m", "KeychainCheck.m",
-           "CloudSync.m", "Report.m")
+           "CloudSync.m", "Report.m", "History.m", "HistoryView.m")
 PLIST = dict(CFBundleIdentifier=BUNDLE, CFBundleExecutable=APP, CFBundleName=APP,
              CFBundleDisplayName="S9 Check", CFBundlePackageType="APPL",
-             CFBundleShortVersionString=VERSION, CFBundleVersion="3",
+             CFBundleShortVersionString=VERSION, CFBundleVersion="4",
              S9CloudKitProvisioned=False,
              CFBundleDevelopmentRegion="vi", CFBundleInfoDictionaryVersion="6.0",
              LSRequiresIPhoneOS=True, MinimumOSVersion="16.5", UIDeviceFamily=[1],
@@ -49,6 +49,20 @@ def verify(binary):
         raise ValueError("expected iOS 16.5 and Security.framework")
     if required:
         raise ValueError(f"missing weak framework references: {required}")
+
+
+def build_comparator(tmp):
+    # A separate Python zipapp for offline comparisons. Nothing is added to the IPA.
+    tool = tmp / f"{APP}-compare-v{VERSION}.pyz"
+    with ZipFile(tool, "w") as archive:
+        for source, name in (("compare.py", "__main__.py"), ("cloud_events.py", "cloud_events.py")):
+            info = ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, (HERE / source).read_bytes(), compress_type=ZIP_DEFLATED)
+    dest = OUT / tool.name
+    tool.replace(dest)
+    print(f"Python 3.10+ | {dest}\nSHA256 {hashlib.sha256(dest.read_bytes()).hexdigest()}")
 
 
 def main():
@@ -85,6 +99,7 @@ def main():
         dest = OUT / ipa.name
         ipa.replace(dest)
         print(f"arm64 iOS 16.5 | {dest}\nSHA256 {digest}")
+        build_comparator(Path(tmp))
 
 
 if __name__ == "__main__":

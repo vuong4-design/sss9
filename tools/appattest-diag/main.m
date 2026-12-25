@@ -4,6 +4,7 @@
 #import "AppLog.h"
 #import "Probes.h"
 #import "Report.h"
+#import "HistoryView.h"
 
 static NSString *ReadSupport(BOOL appAttest) {
     @try {
@@ -86,7 +87,8 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
 @property(nonatomic, strong) NSMutableDictionary<NSString *, UILabel *> *values;
 @property(nonatomic, strong) UILabel *note;
 @property(nonatomic, strong) NSDate *startTime;
-@property(nonatomic, strong) UIButton *checkButton, *reportButton, *exportButton, *syncButton;
+@property(nonatomic, strong) UIButton *checkButton, *reportButton, *exportButton, *syncButton, *historyButton;
+@property(nonatomic, strong) S9History *history;
 @property(nonatomic, strong) S9Report *report;
 @property(nonatomic, strong) NSURL *temporaryExport;
 @property(nonatomic, copy) NSString *accountState;
@@ -136,9 +138,16 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
     self.syncButton = [UIButton buttonWithConfiguration:sync primaryAction:nil];
     self.syncButton.hidden = YES;
     [self.syncButton addTarget:self action:@selector(confirmSync) forControlEvents:UIControlEventTouchUpInside];
+    self.history = [S9History new];
+    UIButtonConfiguration *history = [UIButtonConfiguration tintedButtonConfiguration];
+    history.title = @"Lịch sử và so sánh";
+    history.buttonSize = UIButtonConfigurationSizeLarge;
+    self.historyButton = [UIButton buttonWithConfiguration:history primaryAction:nil];
+    [self.historyButton addTarget:self action:@selector(showHistory) forControlEvents:UIControlEventTouchUpInside];
     UIStackView *content = Stack(@[
-        Label(@"HAKIOS   /   1.2", UIFontTextStyleCaption1, UIColor.systemTealColor),
+        Label(@"HAKIOS   /   1.3", UIFontTextStyleCaption1, UIColor.systemTealColor),
         Label(@"S9 Check", UIFontTextStyleLargeTitle, UIColor.labelColor),
+        self.historyButton,
         Group(@[
             [self row:@"CloudKit" key:@"cloudkit"],
             [self row:@"Tài khoản CloudKit" key:@"cloud_account"],
@@ -213,7 +222,7 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
 - (void)setRunning:(BOOL)running {
     self.busy = running;
     self.checkButton.enabled = !running && !self.timedOut;
-    self.reportButton.enabled = self.exportButton.enabled = !running;
+    self.reportButton.enabled = self.exportButton.enabled = self.historyButton.enabled = !running;
     if (running) {
         self.syncButton.enabled = NO;
         self.syncButton.hidden = YES;
@@ -274,8 +283,10 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
             [gate isEqualToString:@"not_configured"] ? @"Bỏ qua vì chưa có container được cấp quyền" :
                                                        @"Bỏ qua vì chưa xác nhận được tài khoản";
         [self.report add:@"sync" api:@"result" state:gate code:nil];
+        [self.history record:self.report];
         self.note.text = self.timedOut ? @"Đã hết thời gian chờ. Mở lại ứng dụng để thử lại."
-                                       : @"Báo cáo đã lọc xong. Có thể lưu dưới dạng JSONL.";
+                                       : self.history.memoryOnly ? @"Chưa lưu được lịch sử. Hãy xuất JSONL trước khi đóng."
+                                       : @"Đã lưu vào lịch sử trên máy.";
     });
 }
 
@@ -320,7 +331,9 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
         value.textColor = [state isEqualToString:@"passed"] ? UIColor.labelColor : UIColor.systemOrangeColor;
         self.syncButton.hidden = YES;
         [self setRunning:NO];
-        self.note.text = @"Đã cập nhật kết quả CloudKit trong báo cáo.";
+        [self.history record:self.report];
+        self.note.text = self.history.memoryOnly ? @"Chưa lưu được lịch sử. Hãy xuất JSONL trước khi đóng."
+                                                 : @"Đã cập nhật kết quả CloudKit trong lịch sử.";
     });
 }
 
@@ -335,15 +348,27 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
     [self copyText:self.report.plainText];
 }
 
+- (void)showHistory {
+    if (self.busy) return;
+    __weak CheckController *owner = self;
+    S9ShowHistory(self, self.history, ^(NSData *data, NSString *name) {
+        [owner exportData:data name:name];
+    });
+}
+
 - (void)exportReport {
     if (self.busy) return;
-    NSData *data = self.report.jsonLines;
+    NSString *name = [NSString stringWithFormat:@"S9Check-%lld.jsonl", (long long)self.startTime.timeIntervalSince1970];
+    [self exportData:self.report.jsonLines name:name];
+}
+
+- (void)exportData:(NSData *)data name:(NSString *)name {
     if (!data.length) { self.note.text = @"Lỗi tạo JSONL."; return; }
     UIAlertController *options = [UIAlertController alertControllerWithTitle:@"Xuất báo cáo JSONL"
-        message:@"Gồm kết quả, mã lỗi và thời gian của lần kiểm tra hiện tại."
+        message:name
         preferredStyle:UIAlertControllerStyleActionSheet];
     [options addAction:[UIAlertAction actionWithTitle:@"Lưu tệp…" style:UIAlertActionStyleDefault
-        handler:^(__unused UIAlertAction *action) { [self saveReport:data]; }]];
+        handler:^(__unused UIAlertAction *action) { [self saveReport:data name:name]; }]];
     [options addAction:[UIAlertAction actionWithTitle:@"Sao chép JSONL" style:UIAlertActionStyleDefault
         handler:^(__unused UIAlertAction *action) {
             [self copyText:[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]];
@@ -361,9 +386,8 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
     }
 }
 
-- (void)saveReport:(NSData *)data {
+- (void)saveReport:(NSData *)data name:(NSString *)name {
     [self clearExport];
-    NSString *name = [NSString stringWithFormat:@"S9Check-%lld.jsonl", (long long)self.startTime.timeIntervalSince1970];
     NSURL *file = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:name];
     if (![data writeToURL:file options:NSDataWritingAtomic error:nil]) {
         self.note.text = @"Không ghi được tệp. Hãy chọn Sao chép JSONL.";
