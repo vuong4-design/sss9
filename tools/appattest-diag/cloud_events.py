@@ -1,8 +1,8 @@
-"""S9 Check 1.1. Parse a closed set of fields, never return raw OS log text."""
+"""S9 Check 1.2. Parse a closed set of fields, never return raw OS log text."""
 import re
 
 EVENTS = ("cloud_probe", "cloud_log", "cloud_error", "cloud_service",
-          "cloud_failure", "keychain_probe")
+          "cloud_failure", "keychain_probe", "cloud_sync")
 COMMON = {"missing", "timeout", "exception"}
 STATES = {
     "cloudkit": COMMON | {"present", "incomplete"},
@@ -24,6 +24,17 @@ serverResponseLost assetNotAvailable accountTemporarilyUnavailable""".split()
 SEC_NAMES = {-34018: "missingEntitlement", -25299: "duplicateItem", -25300: "itemNotFound",
              -25308: "interactionNotAllowed", -25293: "authFailed", -25291: "notAvailable",
              -50: "param", -4: "unimplemented"}
+SYNC_STATES = {
+    "account": {"ok", "blocked", "error", "timeout"},
+    "save": {"ok", "error", "timeout"},
+    "fetch": {"ok", "error", "mismatch", "timeout"},
+    "delete": {"ok", "error", "timeout"},
+    "verify": {"absent", "error", "timeout"},
+    "result": {"not_configured", "missing", "account_unavailable", "not_run", "blocked",
+               "account_timeout", "save_failed", "save_unconfirmed", "mismatch", "fetch_failed",
+               "fetch_timeout", "cleanup_unconfirmed", "delete_unconfirmed", "passed"},
+}
+SYNC = re.compile(r"\bS9IC/1 sync=([a-z_]{1,12}) state=([a-z_]{1,32})(?: code=(-?[0-9]{1,9}))?(?=\s|$)")
 FLAGS = re.ASCII | re.I
 CHECK = re.compile(r"\bS9IC/1 api=([a-z_]{1,24}) state=([a-z_]{1,32})(?: code=(-?[0-9]{1,10}))?(?=\s|$)")
 SCAN = re.compile(r"\bS9IC/1 log=(ok|partial|unavailable|timeout)(?=\s|$)")
@@ -43,6 +54,15 @@ def ck_name(code):
 
 def classify_cloud(line, failure_pattern):
     if "S9IC/1" in line:
+        sync = SYNC.search(line)
+        if sync:
+            stage, state, number = sync.groups()
+            if state not in SYNC_STATES.get(stage, ()):
+                return None
+            result = dict(event="cloud_sync", stage=stage, state=state)
+            if number and state in {"blocked", "error"}:
+                result.update(code=int(number), name=ck_name(int(number)))
+            return result
         match = CHECK.search(line)
         if match:
             api, state, number = match.groups()

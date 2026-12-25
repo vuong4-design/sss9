@@ -27,24 +27,23 @@ static NSString *Scan(NSDate *since, NSMutableArray *records, NSMutableOrderedSe
             if (!message || [message containsString:@"S9DC/1"] || [message containsString:@"S9IC/1"]) continue;
             NSTextCheckingResult *match = [domain firstMatchInString:message options:0
                                            range:NSMakeRange(0, MIN(message.length, 8192))];
-            NSString *event = nil;
-            NSString *source = @"S9DC/1";
+            NSString *api = @"device_check";
+            NSNumber *code = nil;
             if (match) {
-                NSNumber *code = @([[message substringWithRange:[match rangeAtIndex:1]] integerValue]);
+                code = @([[message substringWithRange:[match rangeAtIndex:1]] integerValue]);
                 [codes addObject:code];
-                event = [NSString stringWithFormat:@"DCErrorDomain Code=%@", code];
-            } else if (log.level >= OSLogEntryLogLevelError &&
-                       ([log.subsystem.lowercaseString hasPrefix:@"com.apple.devicecheck"] ||
-                        [log.sender isEqualToString:@"DeviceCheck"])) {
-                event = @"DeviceCheck fault";
-            } else {
-                source = @"S9IC/1";
-                event = CloudLogEvent(log, cloudCodes);
+            } else if (!(log.level >= OSLogEntryLogLevelError &&
+                         ([log.subsystem.lowercaseString hasPrefix:@"com.apple.devicecheck"] ||
+                          [log.sender isEqualToString:@"DeviceCheck"]))) {
+                if (!CloudLogEvent(log, &code)) continue;
+                api = @"cloudkit";
+                if (code) [cloudCodes addObject:code];
             }
-            if (event) {
-                [records addObject:[NSString stringWithFormat:@"%@ %@ utc=%@",
-                                    source, event, [utc stringFromDate:log.date]]];
-            }
+            NSMutableDictionary *row = [@{@"event":@"log_entry", @"api":api,
+                                           @"state":code ? @"error" : @"fault",
+                                           @"timestamp":[utc stringFromDate:log.date]} mutableCopy];
+            if (code) row[@"code"] = code;
+            [records addObject:row];
         }
     }
     return @"ok";

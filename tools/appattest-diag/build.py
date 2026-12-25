@@ -13,11 +13,12 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "build"
 APP = "S9Check"
 BUNDLE = "org.hakios.tools.s9check"
-VERSION = "1.1"
-SOURCES = ("main.m", "AppLog.m", "CloudCheck.m", "CloudLog.m", "KeychainCheck.m")
+VERSION = "1.2"
+SOURCES = ("main.m", "AppLog.m", "CloudCheck.m", "CloudLog.m", "KeychainCheck.m",
+           "CloudSync.m", "Report.m")
 PLIST = dict(CFBundleIdentifier=BUNDLE, CFBundleExecutable=APP, CFBundleName=APP,
              CFBundleDisplayName="S9 Check", CFBundlePackageType="APPL",
-             CFBundleShortVersionString=VERSION, CFBundleVersion="2",
+             CFBundleShortVersionString=VERSION, CFBundleVersion="3",
              S9CloudKitProvisioned=False,
              CFBundleDevelopmentRegion="vi", CFBundleInfoDictionaryVersion="6.0",
              LSRequiresIPhoneOS=True, MinimumOSVersion="16.5", UIDeviceFamily=[1],

@@ -3,6 +3,7 @@
 #import <UIKit/UIKit.h>
 #import "AppLog.h"
 #import "Probes.h"
+#import "Report.h"
 
 static NSString *ReadSupport(BOOL appAttest) {
     @try {
@@ -81,12 +82,15 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
     return text;
 }
 
-@interface CheckController : UIViewController
+@interface CheckController : UIViewController <UIDocumentPickerDelegate>
 @property(nonatomic, strong) NSMutableDictionary<NSString *, UILabel *> *values;
 @property(nonatomic, strong) UILabel *note;
 @property(nonatomic, strong) NSDate *startTime;
-@property(nonatomic, strong) UIButton *checkButton, *reportButton;
-@property(nonatomic, strong) NSMutableArray<NSString *> *lines;
+@property(nonatomic, strong) UIButton *checkButton, *reportButton, *exportButton, *syncButton;
+@property(nonatomic, strong) S9Report *report;
+@property(nonatomic, strong) NSURL *temporaryExport;
+@property(nonatomic, copy) NSString *accountState;
+@property(nonatomic) BOOL busy;
 @property(nonatomic) NSUInteger pending;
 @property(nonatomic) BOOL timedOut;
 @end
@@ -115,18 +119,33 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
     [self.checkButton addTarget:self action:@selector(runChecks) forControlEvents:UIControlEventTouchUpInside];
     self.reportButton = [UIButton buttonWithType:UIButtonTypeSystem];
     [self.reportButton addTarget:self action:@selector(putReportOnPasteboard) forControlEvents:UIControlEventTouchUpInside];
-    UIStackView *actions = Stack(@[self.note, self.checkButton, self.reportButton], 6);
+    [self.reportButton setTitle:@"Sao chép" forState:UIControlStateNormal];
+    self.exportButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.exportButton setTitle:@"Xuất JSONL" forState:UIControlStateNormal];
+    [self.exportButton addTarget:self action:@selector(exportReport) forControlEvents:UIControlEventTouchUpInside];
+    UIStackView *tools = Stack(@[self.reportButton, self.exportButton], 8);
+    tools.axis = UILayoutConstraintAxisHorizontal;
+    tools.distribution = UIStackViewDistributionFillEqually;
+    UIStackView *actions = Stack(@[self.note, self.checkButton, tools], 6);
     actions.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:actions];
 
+    UIButtonConfiguration *sync = [UIButtonConfiguration tintedButtonConfiguration];
+    sync.title = @"Thử đồng bộ CloudKit";
+    sync.buttonSize = UIButtonConfigurationSizeLarge;
+    self.syncButton = [UIButton buttonWithConfiguration:sync primaryAction:nil];
+    self.syncButton.hidden = YES;
+    [self.syncButton addTarget:self action:@selector(confirmSync) forControlEvents:UIControlEventTouchUpInside];
     UIStackView *content = Stack(@[
-        Label(@"HAKIOS   /   1.1", UIFontTextStyleCaption1, UIColor.systemTealColor),
+        Label(@"HAKIOS   /   1.2", UIFontTextStyleCaption1, UIColor.systemTealColor),
         Label(@"S9 Check", UIFontTextStyleLargeTitle, UIColor.labelColor),
         Group(@[
             [self row:@"CloudKit" key:@"cloudkit"],
             [self row:@"Tài khoản CloudKit" key:@"cloud_account"],
             [self row:@"Tín hiệu iCloud Drive" key:@"drive"],
-            [self row:@"Nhật ký iCloud của ứng dụng" key:@"cloud_log"]
+            [self row:@"Nhật ký iCloud của ứng dụng" key:@"cloud_log"],
+            [self row:@"Đồng bộ với CloudKit" key:@"sync"],
+            self.syncButton
         ]),
         Group(@[
             [self row:@"Keychain cục bộ" key:@"local_keychain"],
@@ -138,7 +157,7 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
             [self row:@"DeviceCheck" key:@"device_check"],
             [self row:@"Nhật ký DeviceCheck của ứng dụng" key:@"device_log"]
         ]),
-        Label(@"Kết quả phản ánh các API trên máy. Việc chứng thực và đồng bộ dữ liệu chưa được kiểm tra.",
+        Label(@"Phép thử CloudKit chỉ kiểm tra một lần ghi và đọc lại trên cùng máy. Kết quả không xác nhận đồng bộ giữa hai thiết bị.",
               UIFontTextStyleFootnote, UIColor.secondaryLabelColor)
     ], 14);
     content.translatesAutoresizingMaskIntoConstraints = NO;
@@ -158,18 +177,18 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
         [content.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:20],
         [content.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-20],
         [content.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor constant:-40],
-        [self.reportButton.heightAnchor constraintGreaterThanOrEqualToConstant:44]
+        [tools.heightAnchor constraintGreaterThanOrEqualToConstant:44]
     ]];
     [self runChecks];
 }
 
 - (void)runChecks {
-    if (self.pending) return;
-    self.checkButton.enabled = self.reportButton.enabled = NO;
-    [self.reportButton setTitle:@"Sao chép kết quả" forState:UIControlStateNormal];
+    if (self.busy) return;
+    [self setRunning:YES];
     self.timedOut = NO;
-    self.lines = [NSMutableArray array];
+    self.accountState = nil;
     self.startTime = [NSDate date];
+    self.report = [[S9Report alloc] initWithStart:self.startTime];
     self.note.text = @"Đang kiểm tra các dịch vụ…";
     for (UILabel *label in self.values.allValues) {
         label.text = @"Đang kiểm tra…";
@@ -191,11 +210,14 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
     }
 }
 
-- (void)emit:(NSString *)event {
-    NSString *utc = [[NSISO8601DateFormatter new] stringFromDate:[NSDate date]];
-    NSString *line = [event stringByAppendingFormat:@" utc=%@", utc];
-    [self.lines addObject:line];
-    NSLog(@"%@", line);
+- (void)setRunning:(BOOL)running {
+    self.busy = running;
+    self.checkButton.enabled = !running && !self.timedOut;
+    self.reportButton.enabled = self.exportButton.enabled = !running;
+    if (running) {
+        self.syncButton.enabled = NO;
+        self.syncButton.hidden = YES;
+    }
 }
 
 - (void)record:(NSString *)key state:(NSString *)state code:(NSNumber *)code {
@@ -223,36 +245,151 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
     BOOL warning = timeout || code || [state isEqualToString:@"exception"] ||
                    [state isEqualToString:@"error"] || (keychain && ![state isEqualToString:@"passed"]);
     value.textColor = warning ? UIColor.systemOrangeColor : UIColor.labelColor;
-    BOOL device = [key isEqualToString:@"app_attest"] || [key isEqualToString:@"device_check"];
-    NSString *suffix = code ? [NSString stringWithFormat:@" code=%@", code] : @"";
-    [self emit:[NSString stringWithFormat:@"%@ api=%@ state=%@%@", device ? @"S9DC/1" : @"S9IC/1", key, state, suffix]];
+    if ([key isEqualToString:@"cloud_account"]) self.accountState = state;
+    [self.report add:@"probe" api:key state:state code:code];
     self.pending -= 1;
     if (self.pending == 0) [self readErrors];
 }
 
 - (void)readErrors {
     self.note.text = @"Đang đọc nhật ký của S9 Check…";
-    ReadAppLog(self.startTime, ^(NSString *status, NSArray<NSString *> *events,
+    ReadAppLog(self.startTime, ^(NSString *status, NSArray<NSDictionary *> *events,
                                  NSArray<NSNumber *> *deviceCodes, NSArray<NSNumber *> *cloudCodes) {
-        [self emit:[@"S9DC/1 log=" stringByAppendingString:status]];
-        [self emit:[@"S9IC/1 log=" stringByAppendingString:status]];
-        [self.lines addObjectsFromArray:events];
+        [self.report add:@"log" api:@"device_check" state:status code:nil];
+        [self.report add:@"log" api:@"cloudkit" state:status code:nil];
+        [self.report addLogRows:events];
         NSUInteger cloudCount = 0;
-        for (NSString *event in events) if ([event hasPrefix:@"S9IC/1 "]) cloudCount++;
+        for (NSDictionary *event in events) if ([event[@"api"] isEqualToString:@"cloudkit"]) cloudCount++;
         self.values[@"cloud_log"].text = LogDetail(status, cloudCount, cloudCodes);
         self.values[@"device_log"].text = LogDetail(status, events.count - cloudCount, deviceCodes);
         self.timedOut |= [status isEqualToString:@"timeout"];
-        self.reportButton.enabled = YES;
-        self.checkButton.enabled = !self.timedOut;
+        [self setRunning:NO];
+        BOOL ready = [self.accountState isEqualToString:@"available"];
+        self.syncButton.enabled = ready;
+        self.syncButton.hidden = !ready;
+        NSString *gate = ready ? @"not_run" : @"account_unavailable";
+        if ([self.accountState isEqualToString:@"not_configured"]) gate = @"not_configured";
+        if ([self.accountState isEqualToString:@"missing"]) gate = @"missing";
+        self.values[@"sync"].text = ready ? @"Sẵn sàng, chưa chạy" :
+            [gate isEqualToString:@"not_configured"] ? @"Bỏ qua vì chưa có container được cấp quyền" :
+                                                       @"Bỏ qua vì chưa xác nhận được tài khoản";
+        [self.report add:@"sync" api:@"result" state:gate code:nil];
         self.note.text = self.timedOut ? @"Đã hết thời gian chờ. Mở lại ứng dụng để thử lại."
-                                       : @"Báo cáo chỉ gồm trạng thái, mã lỗi và thời gian.";
+                                       : @"Báo cáo đã lọc xong. Có thể lưu dưới dạng JSONL.";
     });
 }
 
+- (void)confirmSync {
+    if (self.busy || !self.syncButton.enabled) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Thử đồng bộ CloudKit?"
+        message:@"S9 Check sẽ ghi một chuỗi ngẫu nhiên vào vùng riêng của ứng dụng, đọc lại, xóa và kiểm tra việc xóa. Nếu mất mạng hoặc đóng ứng dụng, mục thử có thể còn lại."
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Chạy thử" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) { [self runSync]; }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)runSync {
+    if (self.busy || !self.syncButton.enabled) return;
+    [self setRunning:YES];
+    self.note.text = @"Giữ ứng dụng mở cho đến khi kiểm tra xong.";
+    UILabel *value = self.values[@"sync"];
+    value.text = @"Đang kiểm tra lại tài khoản…";
+    NSDictionary *next = @{@"account":@"Đang ghi mục thử…", @"save":@"Đang đọc lại…",
+                           @"fetch":@"Đang dọn mục thử…", @"delete":@"Đang xác nhận xóa…"};
+    NSDictionary *results = @{
+        @"passed":@"Đã ghi, đọc khớp và xác nhận xóa",
+        @"blocked":@"Tài khoản hoặc quyền truy cập chưa sẵn sàng",
+        @"account_timeout":@"Hết thời gian kiểm tra tài khoản",
+        @"save_failed":@"Không xác nhận được lần ghi",
+        @"save_unconfirmed":@"Quá hạn ghi, mục thử có thể còn lại",
+        @"mismatch":@"Dữ liệu không khớp, đã xóa mục thử",
+        @"fetch_failed":@"Lỗi đọc lại, đã xóa mục thử",
+        @"fetch_timeout":@"Quá hạn đọc, đã xóa mục thử",
+        @"delete_unconfirmed":@"Không nhận xác nhận xóa, mục thử không còn",
+        @"cleanup_unconfirmed":@"Chưa xác nhận được việc xóa mục thử"
+    };
+    StartCloudSync(^(NSString *stage, NSString *state, NSNumber *code) {
+        [self.report add:@"sync" api:stage state:state code:code];
+        if (![stage isEqualToString:@"result"]) {
+            value.text = next[stage] ?: @"Đang tổng hợp…";
+            return;
+        }
+        value.text = results[state] ?: @"Chưa xác định";
+        value.textColor = [state isEqualToString:@"passed"] ? UIColor.labelColor : UIColor.systemOrangeColor;
+        self.syncButton.hidden = YES;
+        [self setRunning:NO];
+        self.note.text = @"Đã cập nhật kết quả CloudKit trong báo cáo.";
+    });
+}
+
+- (void)copyText:(NSString *)text {
+    if (!text.length) { self.note.text = @"Không tạo được nội dung báo cáo."; return; }
+    [UIPasteboard.generalPasteboard setItems:@[@{@"public.utf8-plain-text":text}]
+                                    options:@{UIPasteboardOptionLocalOnly:@YES}];
+    self.note.text = @"Đã sao chép vào bộ nhớ tạm trên máy.";
+}
+
 - (void)putReportOnPasteboard {
-    [UIPasteboard.generalPasteboard setItems:@[@{@"public.utf8-plain-text":
-        [self.lines componentsJoinedByString:@"\n"]}] options:@{UIPasteboardOptionLocalOnly: @YES}];
-    [self.reportButton setTitle:@"Đã sao chép kết quả" forState:UIControlStateNormal];
+    [self copyText:self.report.plainText];
+}
+
+- (void)exportReport {
+    if (self.busy) return;
+    NSData *data = self.report.jsonLines;
+    if (!data.length) { self.note.text = @"Lỗi tạo JSONL."; return; }
+    UIAlertController *options = [UIAlertController alertControllerWithTitle:@"Xuất báo cáo JSONL"
+        message:@"Gồm kết quả, mã lỗi và thời gian của lần kiểm tra hiện tại."
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    [options addAction:[UIAlertAction actionWithTitle:@"Lưu tệp…" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) { [self saveReport:data]; }]];
+    [options addAction:[UIAlertAction actionWithTitle:@"Sao chép JSONL" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) {
+            [self copyText:[[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding]];
+        }]];
+    [options addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    options.popoverPresentationController.sourceView = self.exportButton;
+    options.popoverPresentationController.sourceRect = self.exportButton.bounds;
+    [self presentViewController:options animated:YES completion:nil];
+}
+
+- (void)clearExport {
+    if (self.temporaryExport) {
+        [NSFileManager.defaultManager removeItemAtURL:self.temporaryExport error:nil];
+        self.temporaryExport = nil;
+    }
+}
+
+- (void)saveReport:(NSData *)data {
+    [self clearExport];
+    NSString *name = [NSString stringWithFormat:@"S9Check-%lld.jsonl", (long long)self.startTime.timeIntervalSince1970];
+    NSURL *file = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:name];
+    if (![data writeToURL:file options:NSDataWritingAtomic error:nil]) {
+        self.note.text = @"Không ghi được tệp. Hãy chọn Sao chép JSONL.";
+        return;
+    }
+    self.temporaryExport = file;
+    @try {
+        UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+                                                 initForExportingURLs:@[file] asCopy:YES];
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
+    } @catch (__unused NSException *exception) {
+        [self clearExport];
+        self.note.text = @"Không mở được trình chọn tệp. Hãy chọn Sao chép JSONL.";
+    }
+}
+
+- (void)documentPicker:(__unused UIDocumentPickerViewController *)controller
+       didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    [self clearExport];
+    self.note.text = urls.count ? @"Đã xuất báo cáo JSONL." : @"Không có tệp được lưu.";
+}
+
+- (void)documentPickerWasCancelled:(__unused UIDocumentPickerViewController *)controller {
+    [self clearExport];
+    self.note.text = @"Đã hủy xuất tệp.";
 }
 @end
 

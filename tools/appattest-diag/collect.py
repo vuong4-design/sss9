@@ -59,11 +59,63 @@ def classify(line):
     return None
 
 
-def collect(stream, output):
+def app_event(row):
+    """Normalize the app's JSONL through the same allowlists as its console markers."""
+    if not isinstance(row, dict):
+        return None
+    kind, api, state = (row.get(key) for key in ("event", "api", "state"))
+    if not all(isinstance(v, str) and re.fullmatch(r"[a-z_]{1,32}", v)
+               for v in (kind, api, state)):
+        return None
+    number = row.get("code")
+    if number is not None and (type(number) is not int or not -(2**31) <= number < 2**31):
+        return None
+    suffix = "" if number is None else f" code={number}"
+    device = api in ("device_check", "app_attest")
+    source = "S9DC/1" if device else "S9IC/1"
+    if kind == "probe":
+        return classify(f"{source} api={api} state={state}{suffix}")
+    if kind == "sync":
+        return classify(f"S9IC/1 sync={api} state={state}{suffix}")
+    if api not in ("device_check", "cloudkit"):
+        return None
+    if kind == "log":
+        return classify(f"{source} log={state}")
+    if kind == "log_entry":
+        if state == "fault":
+            return classify("DeviceCheck fault" if device else "CloudKit fault")
+        if state == "error" and number is not None:
+            return classify(f"{'DC' if device else 'CK'}ErrorDomain Code={number}")
+    return None
+
+
+def decode_line(line):
+    # Never echo arbitrary JSON, including user-supplied summary fields.
+    if line.lstrip("\ufeff \t").startswith("{"):
+        try:
+            obj = json.loads(line.lstrip("\ufeff"))
+        except (RecursionError, ValueError):
+            return None
+        if isinstance(obj, dict) and "event" in obj:
+            entry = app_event(obj)
+            stamp = obj.get("timestamp")
+            if entry and isinstance(stamp, str) and STAMP.fullmatch(stamp):
+                entry["timestamp"] = stamp
+            return entry
+    entry = classify(line)
+    if entry:
+        stamp = STAMP.search(line)
+        if stamp:
+            entry["timestamp"] = stamp[0]
+    return entry
+
+
+def collect(stream, output, source=None):
     totals = dict(support=0, app_log=0, dc_error=0, related_failure=0,
                   daemon_running=0, daemon_spawned=0)
     totals.update(dict.fromkeys(EVENTS, 0))
-    summary = dict(event="summary", lines=0, oversized=0, counts=totals)
+    summary = dict(event="summary", lines=0, oversized=0, counts=totals,
+                   probes={}, logs={}, sync="not_observed")
     while True:
         chunk = stream.readline(LIMIT + 1)
         if not chunk:
@@ -75,14 +127,20 @@ def collect(stream, output):
                 chunk = stream.readline(LIMIT + 1)
             continue
         line = ANSI.sub("", chunk.decode("utf-8", "replace"))
-        entry = classify(line)
+        entry = decode_line(line)
         if entry is None:
             continue
         entry["line"] = summary["lines"]
-        stamp = STAMP.search(line)
-        if stamp:
-            entry["timestamp"] = stamp[0]
-        totals[entry["event"]] += 1
+        if source is not None:
+            entry["source"] = source
+        kind = entry["event"]
+        totals[kind] += 1
+        if kind in ("support", "cloud_probe", "keychain_probe"):
+            summary["probes"][entry["api"]] = entry["state"]
+        elif kind in ("app_log", "cloud_log"):
+            summary["logs"]["cloudkit" if kind == "cloud_log" else "device_check"] = entry["state"]
+        elif kind == "cloud_sync":
+            summary["sync"] = entry["state"] if entry["stage"] == "result" else "incomplete"
         print(json.dumps(entry, separators=(",", ":")), file=output, flush=True)
     return summary
 
@@ -105,7 +163,7 @@ def serial_input(port, seconds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--log", help="UTF-8 PuTTY log or copied S9Check report, '-' for stdin")
+    source.add_argument("--log", action="append", help="PuTTY, S9Check text or JSONL. Repeat for multiple files, '-' for stdin")
     source.add_argument("--port", help="Windows COM port, read only, 115200 8N1")
     parser.add_argument("--seconds", type=int, help="COM capture duration, 1..3600 (default 60)")
     parser.add_argument("-o", "--output", type=Path, help="new JSONL file, defaults to stdout")
@@ -119,14 +177,28 @@ def main():
         source_ctx = serial_input(args.port.upper(), seconds)
     elif args.seconds is not None:
         parser.error("--seconds only applies to --port")
+    if args.log and len(args.log) > 1 and "-" in args.log:
+        parser.error("stdin can only be used as the sole input")
     with ExitStack() as files:
         if args.log is not None:
-            raw = sys.stdin.buffer if args.log == "-" else files.enter_context(open(args.log, "rb"))
-            source_ctx = nullcontext(raw)
+            sources = [nullcontext(sys.stdin.buffer if path == "-" else
+                                   files.enter_context(open(path, "rb"))) for path in args.log]
+        else:
+            sources = [source_ctx]
         output = (files.enter_context(args.output.open("x", encoding="utf-8"))
                   if args.output else sys.stdout)
-        with source_ctx as stream:
-            summary = collect(stream, output)
+        results = []
+        for index, item in enumerate(sources, 1):
+            with item as stream:
+                results.append(collect(stream, output, index if len(sources) > 1 else None))
+        summary = results[0]
+        if len(results) > 1:
+            # Per-file state avoids inventing a single run from multiple captures.
+            totals = {key: sum(r["counts"][key] for r in results) for key in summary["counts"]}
+            summary = dict(event="summary", counts=totals, lines=sum(r["lines"] for r in results),
+                           oversized=sum(r["oversized"] for r in results),
+                           sources=[dict(source=i, **{k: v for k, v in row.items() if k != "event"})
+                                    for i, row in enumerate(results, 1)])
         # The final summary is the success marker. Never emit it after a serial failure.
         print(json.dumps(summary, separators=(",", ":")), file=output)
 

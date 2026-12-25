@@ -7,3 +7,7 @@ void CheckCloudKit(S9Reply reply);
 void CheckCloudAccount(S9Reply reply);
 void CheckDriveSignal(S9Reply reply);
 void CheckLocalKeychain(S9Reply reply);
+
+// P7 starts only on explicit user action, after the account preflight.
+typedef void (^S9SyncUpdate)(NSString *stage, NSString *state, NSNumber *code);
+void StartCloudSync(S9SyncUpdate update);

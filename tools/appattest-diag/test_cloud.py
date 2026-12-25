@@ -88,7 +88,7 @@ class CloudLogs(unittest.TestCase):
             self.assertNotIn(secret, json.dumps([events, summary]))
 
 
-IPA = Path(__file__).resolve().parent / "build" / "S9Check-v1.1.ipa"
+IPA = Path(__file__).resolve().parent / "build" / "S9Check-v1.2.ipa"
 
 
 @unittest.skipUnless(IPA.exists(), "build the local IPA to run packaging checks")
@@ -100,7 +100,7 @@ class Package(unittest.TestCase):
                                                          "Payload/S9Check.app/S9Check"])
             plist = plistlib.loads(archive.read("Payload/S9Check.app/Info.plist"))
             self.assertEqual(plist["CFBundleIdentifier"], "org.hakios.tools.s9check")
-            self.assertEqual((plist["CFBundleShortVersionString"], plist["CFBundleVersion"]), ("1.1", "2"))
+            self.assertEqual((plist["CFBundleShortVersionString"], plist["CFBundleVersion"]), ("1.2", "3"))
             self.assertEqual(plist["MinimumOSVersion"], "16.5")
             self.assertIs(plist["S9CloudKitProvisioned"], False)
             binary = "Payload/S9Check.app/" + plist["CFBundleExecutable"]
@@ -113,12 +113,17 @@ class Package(unittest.TestCase):
         for name in (b"isSupported", b"storeWithScope:error:", b"CKContainer",
                      b"accountStatusWithCompletionHandler:", b"ubiquityIdentityToken",
                      b"SecItemAdd", b"SecItemCopyMatching", b"SecItemDelete",
-                     b"kSecAttrAccessibleWhenUnlockedThisDeviceOnly", b"kSecAttrSynchronizable"):
-            self.assertIn(name, data)
+                     b"kSecAttrAccessibleWhenUnlockedThisDeviceOnly", b"kSecAttrSynchronizable",
+                     b"privateCloudDatabase", b"saveRecord:completionHandler:",
+                     b"fetchRecordWithID:completionHandler:", b"deleteRecordWithID:completionHandler:",
+                     b"S9CheckProbe", b"initForExportingURLs:asCopy:", b"s9check/1",
+                     b"dataWithJSONObject:options:error:"):
+            self.assertTrue(name in data, name)
         for name in (b"generateKeyWithCompletionHandler:", b"generateTokenWithCompletionHandler:",
                      b"SecItemUpdate", b"kSecAttrAccessGroup", b"kSecMatchLimitAll",
-                     b"privateCloudDatabase", b"saveRecord:completionHandler:"):
-            self.assertNotIn(name, data)
+                     b"publicCloudDatabase", b"sharedCloudDatabase", b"performQuery:inZoneWithID:completionHandler:",
+                     b"fetchAllRecordZonesWithCompletionHandler:", b"fetchUserRecordIDWithCompletionHandler:"):
+            self.assertFalse(name in data, name)
 
 
 if __name__ == "__main__":

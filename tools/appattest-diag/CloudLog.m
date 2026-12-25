@@ -3,7 +3,7 @@
 
 // Only the numeric CloudKit code or a fixed fault label can leave this function.
 // A generic account, NSURLError or Keychain error is not a CKError.
-NSString *CloudLogEvent(OSLogEntryLog *entry, NSMutableOrderedSet<NSNumber *> *codes) {
+BOOL CloudLogEvent(OSLogEntryLog *entry, NSNumber **outCode) {
     static NSRegularExpression *domain;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -17,15 +17,15 @@ NSString *CloudLogEvent(OSLogEntryLog *entry, NSMutableOrderedSet<NSNumber *> *c
                                    range:NSMakeRange(0, MIN(text.length, 8192))];
     if (match) {
         NSNumber *code = @([[text substringWithRange:[match rangeAtIndex:1]] integerValue]);
-        [codes addObject:code];
-        return [NSString stringWithFormat:@"CKErrorDomain Code=%@", code];
+        *outCode = code;
+        return YES;
     }
-    if (entry.level < OSLogEntryLogLevelError) return nil;
+    if (entry.level < OSLogEntryLogLevelError) return NO;
     NSString *subsystem = entry.subsystem.lowercaseString;
     if ([entry.sender isEqualToString:@"CloudKit"] ||
         [subsystem isEqualToString:@"com.apple.cloudkit"] || [subsystem hasPrefix:@"com.apple.cloudkit."] ||
         [subsystem isEqualToString:@"com.apple.icloud"] || [subsystem hasPrefix:@"com.apple.icloud."]) {
-        return @"CloudKit fault";
+        return YES;
     }
-    return nil;
+    return NO;
 }
