@@ -1,0 +1,72 @@
+#import "AppLog.h"
+#import <OSLog/OSLog.h>
+
+// An iOS app can read only its own log store, not devicecheckd's.
+static NSString *Scan(NSDate *since, NSMutableArray *records, NSMutableOrderedSet *codes) {
+    OSLogStore *store = [OSLogStore storeWithScope:OSLogStoreCurrentProcessIdentifier error:nil];
+    if (!store) return @"unavailable";
+    OSLogEnumerator *entries = [store entriesEnumeratorWithOptions:0
+                              position:[store positionWithDate:since] predicate:nil error:nil];
+    if (!entries) return @"unavailable";
+
+    NSString *pattern = @"\\b(?:DCErrorDomain|com\\.apple\\.devicecheck\\.error|DeviceCheck\\.DCError)"
+                         "\\b[\"']?(?:\\s*[,;:])?\\s*(?:error\\s+|[\"']?code[\"']?\\s*[:=]\\s*[\"']?)(-?[0-9]{1,9})\\b";
+    NSRegularExpression *domain = [NSRegularExpression regularExpressionWithPattern:pattern
+                                   options:NSRegularExpressionCaseInsensitive error:nil];
+    if (!domain) return @"unavailable";
+    NSISO8601DateFormatter *utc = [NSISO8601DateFormatter new];
+    NSUInteger examined = 0;
+    for (OSLogEntry *entry in entries) {
+        @autoreleasepool {
+            if (++examined > 2048 || records.count >= 32) return @"partial";
+            if ([entry.date compare:since] == NSOrderedAscending ||
+                ![entry isKindOfClass:OSLogEntryLog.class]) continue;
+            OSLogEntryLog *log = (OSLogEntryLog *)entry;
+            NSString *message = log.composedMessage;
+            if (!message || [message containsString:@"S9DC/1"]) continue;
+            NSTextCheckingResult *match = [domain firstMatchInString:message options:0
+                                           range:NSMakeRange(0, MIN(message.length, 8192))];
+            NSString *event = nil;
+            if (match) {
+                NSNumber *code = @([[message substringWithRange:[match rangeAtIndex:1]] integerValue]);
+                [codes addObject:code];
+                event = [NSString stringWithFormat:@"DCErrorDomain Code=%@", code];
+            } else if (log.level >= OSLogEntryLogLevelError &&
+                       ([log.subsystem.lowercaseString hasPrefix:@"com.apple.devicecheck"] ||
+                        [log.sender isEqualToString:@"DeviceCheck"])) {
+                event = @"DeviceCheck fault";
+            }
+            if (event) {
+                [records addObject:[NSString stringWithFormat:@"S9DC/1 %@ utc=%@",
+                                    event, [utc stringFromDate:log.date]]];
+            }
+        }
+    }
+    return @"ok";
+}
+
+void ReadAppLog(NSDate *since, AppLogResult completion) {
+    __block BOOL done = NO;
+    AppLogResult finish = ^(NSString *state, NSArray *records, NSArray *codes) {
+        if (done) return;
+        done = YES;
+        completion(state, records, codes);
+    };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{ finish(@"timeout", @[], @[]); });
+    // Allow the system logger to flush without blocking the UI.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 750 * NSEC_PER_MSEC),
+                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        @autoreleasepool {
+            NSMutableArray *records = [NSMutableArray array];
+            NSMutableOrderedSet *codes = [NSMutableOrderedSet orderedSet];
+            NSString *state;
+            @try {
+                state = Scan(since, records, codes);
+            } @catch (__unused NSException *exception) {
+                state = records.count ? @"partial" : @"unavailable";
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{ finish(state, records, codes.array); });
+        }
+    });
+}

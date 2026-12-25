@@ -1,0 +1,78 @@
+"""Build only the S9Check app for a HakiOS userland with the existing IPA installer."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import plistlib
+import struct
+import subprocess
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "build"
+APP = "S9Check"
+BUNDLE = "org.hakios.tools.s9check"
+PLIST = dict(CFBundleIdentifier=BUNDLE, CFBundleExecutable=APP, CFBundleName=APP,
+             CFBundleDisplayName="S9 Check", CFBundlePackageType="APPL",
+             CFBundleShortVersionString="1.0", CFBundleVersion="1",
+             CFBundleDevelopmentRegion="vi", CFBundleInfoDictionaryVersion="6.0",
+             LSRequiresIPhoneOS=True, MinimumOSVersion="16.5", UIDeviceFamily=[1],
+             CFBundleSupportedPlatforms=["iPhoneOS"], UILaunchScreen={},
+             UISupportedInterfaceOrientations=["UIInterfaceOrientationPortrait"])
+
+
+def verify(binary):
+    # A weak load lets the app show 'missing' on an image without DeviceCheck.
+    magic, arch, _, kind, commands = struct.unpack_from("<5I", binary)
+    if (magic, arch, kind) != (0xfeedfacf, 0x0100000c, 2):
+        raise ValueError("expected an arm64 Mach-O executable")
+    required = {b"DeviceCheck", b"OSLog"}
+    offset = 32
+    for _ in range(commands):
+        cmd, size = struct.unpack_from("<II", binary, offset)
+        if cmd == 0x80000018:  # LC_LOAD_WEAK_DYLIB
+            path = binary[offset+24:offset+size].split(b"\0", 1)[0]
+            required.discard(path.rsplit(b"/", 1)[-1])
+        offset += size
+    if required:
+        raise ValueError(f"missing weak framework references: {required}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sdk", type=Path, required=True, help="iPhoneOS16.5.sdk")
+    parser.add_argument("--cc", type=Path, required=True, help="iOS clang executable")
+    args = parser.parse_args()
+    sdk, cc = args.sdk.resolve(), args.cc.absolute()
+    OUT.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=OUT) as tmp:
+        binary = Path(tmp) / APP
+        env = dict(os.environ, TMPDIR=tmp, PATH=str(cc.parent) + os.pathsep + os.environ["PATH"])
+        subprocess.run([cc, "-target", "arm64-apple-ios16.5", "-isysroot", sdk,
+                        "-fobjc-arc", "-fblocks", "-Os", "-Wall", "-Wextra", "-Werror",
+                        HERE / "main.m", HERE / "AppLog.m", "-lobjc", "-framework", "Foundation",
+                        "-framework", "UIKit", "-weak_framework", "DeviceCheck",
+                        "-weak_framework", "OSLog",
+                        "-o", binary], env=env, check=True)
+        data = binary.read_bytes()
+        verify(data)
+        ipa = Path(tmp) / (APP + ".ipa")
+        with ZipFile(ipa, "w") as archive:
+            for name, body, mode in [(APP, data, 0o100755),
+                                     ("Info.plist", plistlib.dumps(PLIST), 0o100644)]:
+                info = ZipInfo(f"Payload/{APP}.app/{name}")
+                info.create_system = 3
+                info.external_attr = mode << 16
+                archive.writestr(info, body, compress_type=ZIP_DEFLATED)
+        with ZipFile(ipa) as archive:
+            if archive.testzip() is not None:
+                raise ValueError("corrupt IPA")
+        digest = hashlib.sha256(ipa.read_bytes()).hexdigest()
+        dest = OUT / ipa.name
+        ipa.replace(dest)
+        print(f"arm64 iOS 16.5 | {dest}\nSHA256 {digest}")
+
+
+if __name__ == "__main__":
+    main()
