@@ -13,9 +13,12 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "build"
 APP = "S9Check"
 BUNDLE = "org.hakios.tools.s9check"
+VERSION = "1.1"
+SOURCES = ("main.m", "AppLog.m", "CloudCheck.m", "CloudLog.m", "KeychainCheck.m")
 PLIST = dict(CFBundleIdentifier=BUNDLE, CFBundleExecutable=APP, CFBundleName=APP,
              CFBundleDisplayName="S9 Check", CFBundlePackageType="APPL",
-             CFBundleShortVersionString="1.0", CFBundleVersion="1",
+             CFBundleShortVersionString=VERSION, CFBundleVersion="2",
+             S9CloudKitProvisioned=False,
              CFBundleDevelopmentRegion="vi", CFBundleInfoDictionaryVersion="6.0",
              LSRequiresIPhoneOS=True, MinimumOSVersion="16.5", UIDeviceFamily=[1],
              CFBundleSupportedPlatforms=["iPhoneOS"], UILaunchScreen={},
@@ -23,18 +26,26 @@ PLIST = dict(CFBundleIdentifier=BUNDLE, CFBundleExecutable=APP, CFBundleName=APP
 
 
 def verify(binary):
-    # A weak load lets the app show 'missing' on an image without DeviceCheck.
+    # Optional APIs must not prevent launch when the corresponding frameworks are absent.
     magic, arch, _, kind, commands = struct.unpack_from("<5I", binary)
     if (magic, arch, kind) != (0xfeedfacf, 0x0100000c, 2):
         raise ValueError("expected an arm64 Mach-O executable")
-    required = {b"DeviceCheck", b"OSLog"}
+    required = {b"DeviceCheck", b"OSLog", b"CloudKit"}
+    security = False
+    target = False
     offset = 32
     for _ in range(commands):
         cmd, size = struct.unpack_from("<II", binary, offset)
+        if cmd == 0x32:  # LC_BUILD_VERSION, iOS 16.5
+            target = struct.unpack_from("<II", binary, offset + 8) == (2, 0x100500)
+        if cmd == 0xC and b"/Security.framework/Security\0" in binary[offset:offset+size]:
+            security = True
         if cmd == 0x80000018:  # LC_LOAD_WEAK_DYLIB
             path = binary[offset+24:offset+size].split(b"\0", 1)[0]
             required.discard(path.rsplit(b"/", 1)[-1])
         offset += size
+    if not target or not security:
+        raise ValueError("expected iOS 16.5 and Security.framework")
     if required:
         raise ValueError(f"missing weak framework references: {required}")
 
@@ -51,13 +62,14 @@ def main():
         env = dict(os.environ, TMPDIR=tmp, PATH=str(cc.parent) + os.pathsep + os.environ["PATH"])
         subprocess.run([cc, "-target", "arm64-apple-ios16.5", "-isysroot", sdk,
                         "-fobjc-arc", "-fblocks", "-Os", "-Wall", "-Wextra", "-Werror",
-                        HERE / "main.m", HERE / "AppLog.m", "-lobjc", "-framework", "Foundation",
+                        *(HERE / name for name in SOURCES), "-lobjc", "-framework", "Foundation",
                         "-framework", "UIKit", "-weak_framework", "DeviceCheck",
-                        "-weak_framework", "OSLog",
+                        "-weak_framework", "OSLog", "-weak_framework", "CloudKit",
+                        "-framework", "Security",
                         "-o", binary], env=env, check=True)
         data = binary.read_bytes()
         verify(data)
-        ipa = Path(tmp) / (APP + ".ipa")
+        ipa = Path(tmp) / f"{APP}-v{VERSION}.ipa"
         with ZipFile(ipa, "w") as archive:
             for name, body, mode in [(APP, data, 0o100755),
                                      ("Info.plist", plistlib.dumps(PLIST), 0o100644)]:

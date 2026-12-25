@@ -8,6 +8,8 @@ import re
 import subprocess
 import sys
 
+from cloud_events import EVENTS, classify_cloud
+
 # DCError.h in the iOS 16.5 SDK. Only apply this mapping to the DeviceCheck domain.
 CODES = ("unknownSystemFailure", "featureUnsupported", "invalidInput",
          "invalidKey", "serverUnavailable")
@@ -37,13 +39,16 @@ def classify(line):
     match = APP_LOG.search(line)
     if match:
         return dict(event="app_log", state=match[1])
-    if not CONTEXT.search(line):
-        return None
     match = DOMAIN.search(line)
     if match:
         code = int(match[1])
         return dict(event="dc_error", code=code,
                     name=CODES[code] if 0 <= code < len(CODES) else "unknownCode")
+    cloud = classify_cloud(line, FAILURE)
+    if cloud:
+        return cloud
+    if not CONTEXT.search(line):
+        return None
     if FAILURE.search(line):
         return dict(event="related_failure")
     if re.search(r"\bdevicecheckd\b", line, re.I):
@@ -57,6 +62,7 @@ def classify(line):
 def collect(stream, output):
     totals = dict(support=0, app_log=0, dc_error=0, related_failure=0,
                   daemon_running=0, daemon_spawned=0)
+    totals.update(dict.fromkeys(EVENTS, 0))
     summary = dict(event="summary", lines=0, oversized=0, counts=totals)
     while True:
         chunk = stream.readline(LIMIT + 1)

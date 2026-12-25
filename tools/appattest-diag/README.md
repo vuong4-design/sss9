@@ -1,16 +1,16 @@
-# S9 Check trên HakiOS 16.5
+# S9 Check 1.1 trên HakiOS 16.5
 
-Ứng dụng độc lập cho Galaxy S9. P1 đọc hai thuộc tính `isSupported`. P2 thu lỗi
-trong tiến trình của ứng dụng và có thêm bộ lọc log trên máy tính. Không cần
-thay đổi kernel, boot-args, installer hay tiến trình hệ thống. Không có dịch vụ
-mạng, không tạo khóa, token hoặc yêu cầu chứng thực.
+Ứng dụng độc lập cho Galaxy S9, bản 1.1 (build 2). P1 và P2 tiếp tục kiểm tra
+App Attest, DeviceCheck và nhật ký ứng dụng. P3–P6 bổ sung iCloud và phép thử
+Keychain cục bộ. Ứng dụng không yêu cầu mật khẩu, đăng nhập tài khoản, đọc dữ
+liệu iCloud hay tạo chứng thực. Giữ nguyên kernel, boot-args và installer.
 
 ## Chạy trên máy
 
-1. Dùng gói `build/S9Check.ipa` của công cụ này. Nếu bản HakiOS hiện tại đã có
+1. Dùng gói `build/S9Check-v1.1.ipa` của công cụ này. Nếu bản HakiOS hiện tại đã có
    trình cài IPA, chuyển gói lên máy và cài theo [hướng dẫn của dự án](../../docs/IPA.md).
    Gói dành cho HakiOS, không có hồ sơ cấp phép của Apple. Không cần flash lại.
-2. Mở **S9 Check**. Hai phép đọc chạy song song, mỗi phép đợi tối đa 6 giây.
+2. Mở **S9 Check**. Sáu phép kiểm tra chạy song song, mỗi phép đợi tối đa 6 giây.
    Sau đó ứng dụng đợi tối đa 4 giây để đọc lỗi từ lúc bắt đầu lần kiểm tra.
 3. Nhấn **Sao chép kết quả** để lấy bản ghi đã lọc vào clipboard cục bộ.
    Chọn **Kiểm tra lại** để thực hiện một lần mới. Nếu một lời gọi bị treo,
@@ -31,6 +31,36 @@ không trả về `NSError`. P2 chỉ ghi nhận lỗi thực sự xuất hiện
 trễ hoặc không được chuyển qua USB. Kết quả không xác nhận Apple đã chứng thực
 thiết bị hay máy chủ sẽ chấp nhận yêu cầu.
 
+## Ý nghĩa các phép kiểm tra mới
+
+| Phần | Kết quả |
+| --- | --- |
+| P3 · CloudKit | `present` khi có lớp CKContainer cùng các phương thức cần dùng. `missing` khi không có lớp, `incomplete` khi thiếu phương thức. |
+| P4 · Tài khoản | Bản IPA độc lập không có container được Apple cấp nên trả `not_configured` nếu API có mặt. Chỉ kết quả `no_account` từ CloudKit mới được hiểu là chưa đăng nhập. |
+| P4 · iCloud Drive | `detected` nếu FileManager báo có danh tính iCloud Drive cho ứng dụng, `indeterminate` nếu chưa xác định. Ứng dụng chỉ ghi nhận có hoặc không có tín hiệu, không lưu mã định danh. |
+| P5 · Nhật ký | Đọc lỗi CloudKit trong tiến trình hiện tại cùng đợt với DeviceCheck. Log USB là nguồn độc lập về trạng thái các dịch vụ. |
+| P6 · Keychain | `passed` đòi hỏi ghi, đọc đúng dữ liệu thử, xóa và kiểm tra lại thấy mục không còn. Kết quả không phản ánh iCloud Keychain hoặc Secure Enclave. |
+
+### Tài khoản và quyền CloudKit
+
+Bản build qua `build.py` dành cho HakiOS và không chứa hồ sơ cấp phép của Apple.
+Đối với target Xcode do bạn sở hữu đã được cấp quyền iCloud, bật CloudKit và chọn
+container mặc định tương ứng với App ID trong Signing & Capabilities. Chỉ target
+đã cấu hình đó mới khai báo `S9CloudKitProvisioned` dạng Boolean trong Info.plist
+với giá trị true. Đây là chỉ báo cấu hình, không cấp quyền. Khi đó ứng dụng gọi
+`CKContainer.accountStatus`, không truy vấn bản ghi. Kết quả có thể là
+`available`, `restricted`, `no_account`, `temporarily_unavailable`, `indeterminate`
+hoặc `error`. Mã lỗi được ghi riêng nếu thuộc CKErrorDomain.
+
+### Phạm vi Keychain
+
+Ứng dụng tạo một giá trị thử ngẫu nhiên, dùng tên mục duy nhất cho mỗi lần chạy,
+phạm vi cục bộ và chỉ truy cập khi mở khóa. Nếu thêm thất bại, ứng dụng không
+đọc hoặc xóa gì. Sau khi thêm thành công, ứng dụng thử xóa cả khi đọc lỗi hoặc
+dữ liệu không khớp. `cleanup_failed`, `cleanup_unconfirmed` hoặc `timeout` cho
+biết không thể chắc chắn mục thử đã được xóa. Nếu buộc đóng ứng dụng giữa chừng,
+mục thử cũng có thể còn lại. Không có dữ liệu người dùng trong mục này.
+
 ## Đọc log trên máy tính
 
 Dùng Python 3.10+ từ thư mục chứa tài liệu này. Không cần cài thư viện ngoài.
@@ -38,7 +68,7 @@ Dùng Python 3.10+ từ thư mục chứa tài liệu này. Không cần cài th
 Ví dụ PowerShell tại workspace xnu-s9
 
 ```powershell
-Set-Location D:\sss9\_s9_appattest_diag\tools\appattest-diag
+Set-Location D:\sss9\_s9_icloud_diag\tools\appattest-diag
 python .\collect.py --log D:\sss9\logs\putty-Ci63.log
 python .\collect.py --log .\build\copied.txt -o .\build\report.jsonl
 ```
@@ -65,6 +95,11 @@ Bộ thu sử dụng Windows PowerShell 5.1, 115200 8N1, chỉ đọc và không
   `serverUnavailable`. Mã chưa biết giữ nguyên số và nhãn `unknownCode`.
 - `related_failure` chỉ là dấu hiệu cần xem xét. `daemon_running` và
   `daemon_spawned` là hai loại thông báo vòng đời, có thể ứng với cùng một lần khởi động.
+- `cloud_probe`, `keychain_probe` và `cloud_log` ghi kết quả S9 Check. Các bản ghi
+  dùng tiền tố `S9IC/1`. Tiền tố `S9DC/1` của bản 1.0 vẫn được hỗ trợ.
+- `cloud_error` giữ mã CKErrorDomain. `cloud_failure` chỉ biểu thị dấu hiệu lỗi
+  liên quan đến dịch vụ. Ví dụ `service_code=3` của searchpartyd không phải CKError 3.
+  `cloud_service` ghi trạng thái tiến trình. Một lần khởi động có thể phát nhiều dòng.
 - Dòng cuối `summary` cho biết số dòng, số dòng vượt 64 KiB bị bỏ qua và số
   lần gặp từng loại sự kiện. Thiếu dòng cuối nghĩa là báo cáo chưa hoàn tất.
   Không cộng gộp báo cáo từ nhiều nguồn nếu có thể trùng sự kiện.
@@ -75,19 +110,24 @@ Từ PowerShell tại máy xnu-s9, dùng SDK và compiler có sẵn trong worksp
 
 ```powershell
 Set-Location D:\sss9
-wsl.exe -d Ubuntu-22.04 --exec python3 _s9_appattest_diag/tools/appattest-diag/build.py --sdk _p1596_offline_toolchain/sdk/iPhoneOS16.5.sdk --cc _p1596_offline_toolchain/compiler/linux/iphone/bin/clang
-python -m unittest discover -v -s _s9_appattest_diag/tools/appattest-diag
+wsl.exe -d Ubuntu-22.04 --exec python3 _s9_icloud_diag/tools/appattest-diag/build.py --sdk _p1596_offline_toolchain/sdk/iPhoneOS16.5.sdk --cc _p1596_offline_toolchain/compiler/linux/iphone/bin/clang
+python -m unittest discover -v -s _s9_icloud_diag/tools/appattest-diag
+wsl.exe -d Ubuntu --exec bash -c 'set -eu; cd _s9_icloud_diag/tools/appattest-diag; mkdir -p build; export TMPDIR=$PWD/build; cc -std=c11 -Wall -Wextra -Werror -pedantic test_policy.c -o build/test_policy; ./build/test_policy'
 ```
 
 Ở bản checkout khác, chạy `python3 build.py --cc /path/to/clang --sdk /path/to/iPhoneOS16.5.sdk`
 trong thư mục này bằng bộ công cụ iOS có linker tương ứng. Kiểm tra gói chỉ
-cho phép Mach-O arm64 và yêu cầu liên kết yếu với DeviceCheck và OSLog để báo
-thiếu API khi framework vắng mặt. File IPA và log cục bộ trong `build/` được
-loại khỏi Git. Bộ test Python kiểm tra phần thu log và các tình huống lỗi giả lập.
+cho phép Mach-O arm64 iOS 16.5, kiểm tra liên kết Security và liên kết yếu với
+CloudKit, DeviceCheck, OSLog. File IPA và log cục bộ trong `build/` được loại
+khỏi Git. Chạy bộ test Python sau khi build để kiểm tra cả gói IPA. Test C11
+dùng dữ liệu giả lập để kiểm tra trạng thái tài khoản, trình tự thao tác và
+các trường hợp dọn dẹp Keychain. Không dùng tài khoản thật trong các test này.
 
 ### Kiểm tra trực tiếp sau khi cài
 
-- Xác nhận có đủ hai kết quả và một trạng thái nhật ký sau mỗi lần chạy.
+- Xác nhận có sáu kết quả và hai trạng thái nhật ký sau mỗi lần chạy.
+- Đối chiếu P3, P4 với cấu hình của bản build. Kiểm tra P6 khi máy đang mở khóa.
+  Mã OSStatus `-34018` cho biết thiếu quyền, khác với lỗi đọc lại dữ liệu.
 - Dán bản ghi vào file UTF-8, đọc bằng `collect.py`, đối chiếu trạng thái với UI.
 - Đọc log USB cùng thời điểm nếu có. Ghi riêng trạng thái dịch vụ, mã lỗi thực tế
   và trường hợp chưa quan sát được dữ liệu.
@@ -96,4 +136,7 @@ loại khỏi Git. Bộ test Python kiểm tra phần thu log và các tình hu�
 
 Tài liệu API của Apple gồm [App Attest](https://developer.apple.com/documentation/devicecheck/dcappattestservice/issupported),
 [DCError](https://developer.apple.com/documentation/devicecheck/dcerror-swift.struct/code)
-và [OSLogStore](https://developer.apple.com/documentation/oslog/oslogstore).
+[OSLogStore](https://developer.apple.com/documentation/oslog/oslogstore),
+[CloudKit](https://developer.apple.com/documentation/cloudkit/ckcontainer/accountstatus%28completionhandler%3A%29),
+[cấu hình iCloud](https://developer.apple.com/documentation/xcode/configuring-icloud-services)
+và [Keychain](https://developer.apple.com/documentation/security/updating-and-deleting-keychain-items).
