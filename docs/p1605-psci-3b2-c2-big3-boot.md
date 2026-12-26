@@ -135,3 +135,8 @@ Stacked cleanly on confirmed **CI #39 (P1603-v2)** baseline (`079078e` / `732444
   - Keep `'vrq2'` (`AUVariableEQV2`) and `'plug'` (`AUEarPlug`) active (`bypass=0`) alongside `'voli'`, `'dccb'`, `'fxgn'`, `'happ'`, `'bem2'`, and kernel `hakios.guard.c`.
   - Continue bypassing the 13 heavy D22 speaker protection & acoustic-modeling AUs (`spp2`, `spp3`, `atsp`, `lsmg`, `vben`, `mozs`, `rosh`, `tmst`, `mstk`, `buzk`, `cfrk`, `cdly`, `nbeq`); reversible anytime via `spkdsp=1`.
   - Boot witness: `p1609-audio-dsp: bypass_spk_prot=1 mode=d22_spk_chain targets=13 keep=voli,vrq2,plug,dccb,fxgn,happ,bem2 guard=kernel_hakios_guard`.
+
+## P1606 (kernel `29cfbdd`) — donor-backed AuthKit injection (starlte)
+- **Change**: `userland/src/inject_anisette.m` (vendored from GiordanoSconti/vphone-icloud `647e1f9`, MIT) built as `libhakios.anisette.dylib` and injected via `etc/inject.conf` into `akd` + `Preferences` only (build witness `mescal relay installed`). Donor sign-in path (legacy attestation); `accountsd`/`appstored` Mescal Get path intentionally not yet injected.
+- **Paired sss9 changes**: S9 Check 1.4 (P11 App Attest probe), `tools/donor-bridge/` Windows host bridges, `docs/icloud-donor.md` runbook. See `feat/s9-icloud-donor-diag`.
+
