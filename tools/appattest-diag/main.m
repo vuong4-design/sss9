@@ -87,7 +87,7 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
 @property(nonatomic, strong) NSMutableDictionary<NSString *, UILabel *> *values;
 @property(nonatomic, strong) UILabel *note;
 @property(nonatomic, strong) NSDate *startTime;
-@property(nonatomic, strong) UIButton *checkButton, *reportButton, *exportButton, *syncButton, *historyButton;
+@property(nonatomic, strong) UIButton *checkButton, *reportButton, *exportButton, *syncButton, *historyButton, *attestButton;
 @property(nonatomic, strong) S9History *history;
 @property(nonatomic, strong) S9Report *report;
 @property(nonatomic, strong) NSURL *temporaryExport;
@@ -144,8 +144,12 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
     history.buttonSize = UIButtonConfigurationSizeLarge;
     self.historyButton = [UIButton buttonWithConfiguration:history primaryAction:nil];
     [self.historyButton addTarget:self action:@selector(showHistory) forControlEvents:UIControlEventTouchUpInside];
+    UIButtonConfiguration *attest = [UIButtonConfiguration tintedButtonConfiguration];
+    attest.title = @"Thử tạo khoá App Attest";
+    self.attestButton = [UIButton buttonWithConfiguration:attest primaryAction:nil];
+    [self.attestButton addTarget:self action:@selector(confirmAttest) forControlEvents:UIControlEventTouchUpInside];
     UIStackView *content = Stack(@[
-        Label(@"HAKIOS   /   1.3", UIFontTextStyleCaption1, UIColor.systemTealColor),
+        Label(@"HAKIOS   /   1.4", UIFontTextStyleCaption1, UIColor.systemTealColor),
         Label(@"S9 Check", UIFontTextStyleLargeTitle, UIColor.labelColor),
         self.historyButton,
         Group(@[
@@ -164,7 +168,9 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
         Group(@[
             [self row:@"App Attest" key:@"app_attest"],
             [self row:@"DeviceCheck" key:@"device_check"],
-            [self row:@"Nhật ký DeviceCheck của ứng dụng" key:@"device_log"]
+            [self row:@"Nhật ký DeviceCheck của ứng dụng" key:@"device_log"],
+            [self row:@"App Attest tạo khoá" key:@"attest_probe"],
+            self.attestButton
         ]),
         Label(@"Phép thử CloudKit chỉ kiểm tra một lần ghi và đọc lại trên cùng máy. Kết quả không xác nhận đồng bộ giữa hai thiết bị.",
               UIFontTextStyleFootnote, UIColor.secondaryLabelColor)
@@ -226,6 +232,9 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
     if (running) {
         self.syncButton.enabled = NO;
         self.syncButton.hidden = YES;
+        self.attestButton.enabled = NO;
+    } else {
+        self.attestButton.enabled = YES;
     }
 }
 
@@ -249,7 +258,7 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
     UILabel *value = self.values[key];
     NSString *text = names[state] ?: @"Chưa xác định";
     if (keychain && timeout) text = @"Quá hạn, chưa xác nhận xóa mục thử";
-    if (code) text = [text stringByAppendingFormat:@" · %@ %@", keychain ? @"OSStatus" : @"CKError", code];
+    if (code) text = [text stringByAppendingFormat:@" · %@ %@", keychain ? @"OSStatus" : [key isEqualToString:@"attest_probe"] ? @"DCError" : @"CKError", code];
     value.text = text;
     BOOL warning = timeout || code || [state isEqualToString:@"exception"] ||
                    [state isEqualToString:@"error"] || (keychain && ![state isEqualToString:@"passed"]);
@@ -334,6 +343,42 @@ static NSString *LogDetail(NSString *status, NSUInteger count, NSArray<NSNumber 
         [self.history record:self.report];
         self.note.text = self.history.memoryOnly ? @"Chưa lưu được lịch sử. Hãy xuất JSONL trước khi đóng."
                                                  : @"Đã cập nhật kết quả CloudKit trong lịch sử.";
+    });
+}
+
+- (void)confirmAttest {
+    if (self.busy) return;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Thử tạo khoá App Attest?"
+        message:@"S9 Check sẽ gọi generateKey, và nếu tạo được khoá thì attestKey (liên lạc với Apple App Attest CA) và generateAssertion bằng dữ liệu ngẫu nhiên. Thao tác này không gửi dữ liệu cá nhân; khoá tạo ra có thể còn lại trên máy. Trên Galaxy S9 không có Secure Enclave nên bước đầu nhiều khả năng báo lỗi — đó là kết quả cần ghi nhận." preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Hủy" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Chạy thử" style:UIAlertActionStyleDefault
+        handler:^(__unused UIAlertAction *action) { [self runAttest]; }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)runAttest {
+    if (self.busy) return;
+    [self setRunning:YES];
+    self.note.text = @"Giữ ứng dụng mở cho đến khi kiểm tra xong.";
+    UILabel *value = self.values[@"attest_probe"];
+    value.text = @"Đang tạo khoá…";
+    NSDictionary *next = @{@"generate":@"Đang tạo khoá…", @"attest":@"Đang chứng thực khoá…",
+                           @"assert":@"Đang ký assertion…", @"result":@"Đang tổng hợp…"};
+    NSDictionary *results = @{@"passed":@"Tạo khoá, chứng thực và ký đều thành công"};
+    __block NSString *failure = nil;
+    StartAttestProbe(^(NSString *stage, NSString *state, NSNumber *code) {
+        [self.report add:@"attest" api:stage state:state code:code];
+        if (![stage isEqualToString:@"result"]) {
+            value.text = next[stage] ?: @"Đang tổng hợp…";
+            if (![state isEqualToString:@"ok"]) failure = stage;
+            return;
+        }
+        value.text = results[state] ?: [NSString stringWithFormat:@"Dừng ở bước %@", failure ?: @"không xác định"];
+        value.textColor = [state isEqualToString:@"passed"] ? UIColor.labelColor : UIColor.systemOrangeColor;
+        [self setRunning:NO];
+        [self.history record:self.report];
+        self.note.text = self.history.memoryOnly ? @"Chưa lưu được lịch sử. Hãy xuất JSONL trước khi đóng."
+                                                  : @"Đã cập nhật kết quả App Attest trong lịch sử.";
     });
 }
 

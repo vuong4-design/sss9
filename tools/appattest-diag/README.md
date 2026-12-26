@@ -1,4 +1,4 @@
-# S9 Check 1.3 trên HakiOS 16.5
+# S9 Check 1.4 trên HakiOS 16.5
 
 Ứng dụng độc lập cho Galaxy S9, bản 1.3 (build 4). P1 và P2 tiếp tục kiểm tra
 App Attest, DeviceCheck và nhật ký ứng dụng. P3–P6 bổ sung iCloud và phép thử
@@ -161,6 +161,21 @@ Thay đổi số lỗi quan sát được có thể do mức độ truy cập nh
   phiên bản của hai lần và số mục `compared`, `changed`, `unchanged`. Khi
   `changed=0` chỉ có dòng tổng kết. Hai lần gặp cùng lỗi cũng có thể cho kết
   quả này. Hãy xem từng báo cáo để đánh giá tình trạng của dịch vụ.
+
+## P11 — Thử tạo khoá App Attest (chỉ khi bấm nút)
+
+Nút **Thử tạo khoá App Attest** chạy chuỗi `generateKey` →
+`attestKey` → `generateAssertion` với dữ liệu ngẫu nhiên, dừng ngay tại
+bước lỗi đầu tiên và ghi từng bước vào báo cáo (`attest`/`generate`,
+`attest`/`attest`, `attest`/`assert`, `attest`/`result`) kèm mã
+DCError nếu có. Chỉ số trạng thái `isSupported` ở P1 không nói được
+bước nào hỏng; P11 trả lời đúng điểm đó. Ứng dụng không lưu keyId,
+không ghi nội dung chứng thực vào báo cáo, và không tự chạy — mỗi lần
+kiểm tra phải bấm nút và xác nhận. Lưu ý: nếu `generateKey` thành
+công, bước `attestKey` sẽ liên lạc với Apple App Attest CA và khoá tạo
+ra có thể còn lại trên máy (API không có thao tác xoá). Trên Galaxy S9
+không có Secure Enclave, kỳ vọng là dừng ở bước `generate`. Pha dùng
+donor qua proxy `devicecheckd` xem `../../docs/icloud-donor.md`.
 
 ## Đọc log trên máy tính
 

@@ -29,6 +29,19 @@ class LogTests(unittest.TestCase):
                                                line=1, timestamp="2026-12-25T07:00:00Z")])
                 self.assertEqual(result["counts"]["dc_error"], 0)
 
+    def test_attest_probe_stages_and_codes(self):
+        rows = [dict(event="attest", api="generate", state="error", code=1),
+                dict(event="attest", api="result", state="error"),
+                dict(event="attest", api="assert", state="bogus"),
+                dict(event="attest", api="generate", state="error", code="x")]
+        data = "".join(json.dumps(r) + "\n" for r in rows).encode()
+        events, result = scan(data)
+        self.assertEqual(events[0], dict(event="attest_probe", stage="generate", state="error",
+                                         code=1, name="featureUnsupported", line=1))
+        self.assertEqual(result["counts"]["attest_probe"], 2)
+        self.assertEqual(result["attest"], "error")
+        self.assertNotIn("keyId", json.dumps(events))
+
     def test_log_access_is_not_a_devicecheck_error(self):
         for state in ("ok", "partial", "unavailable", "timeout"):
             self.assertEqual(collect.classify("S9DC/1 log=" + state),

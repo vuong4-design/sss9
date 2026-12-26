@@ -71,6 +71,16 @@ def app_event(row):
     if number is not None and (type(number) is not int or not -(2**31) <= number < 2**31):
         return None
     suffix = "" if number is None else f" code={number}"
+    if kind == "attest":
+        # P11 chained probe: fixed stage/state labels, DCError codes only.
+        if api not in ("generate", "attest", "assert", "result") or state not in (
+                "ok", "error", "timeout", "unsupported", "missing", "exception", "passed"):
+            return None
+        entry = dict(event="attest_probe", stage=api, state=state)
+        if number is not None:
+            entry["code"] = number
+            entry["name"] = CODES[number] if 0 <= number < len(CODES) else "unknownCode"
+        return entry
     device = api in ("device_check", "app_attest")
     source = "S9DC/1" if device else "S9IC/1"
     if kind == "probe":
@@ -112,10 +122,10 @@ def decode_line(line):
 
 def collect(stream, output, source=None):
     totals = dict(support=0, app_log=0, dc_error=0, related_failure=0,
-                  daemon_running=0, daemon_spawned=0)
+                  daemon_running=0, daemon_spawned=0, attest_probe=0)
     totals.update(dict.fromkeys(EVENTS, 0))
     summary = dict(event="summary", lines=0, oversized=0, counts=totals,
-                   probes={}, logs={}, sync="not_observed")
+                   probes={}, logs={}, sync="not_observed", attest="not_observed")
     while True:
         chunk = stream.readline(LIMIT + 1)
         if not chunk:
@@ -141,6 +151,8 @@ def collect(stream, output, source=None):
             summary["logs"]["cloudkit" if kind == "cloud_log" else "device_check"] = entry["state"]
         elif kind == "cloud_sync":
             summary["sync"] = entry["state"] if entry["stage"] == "result" else "incomplete"
+        elif kind == "attest_probe":
+            summary["attest"] = entry["state"] if entry["stage"] == "result" else "incomplete"
         print(json.dumps(entry, separators=(",", ":")), file=output, flush=True)
     return summary
 

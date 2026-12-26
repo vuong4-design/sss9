@@ -11,3 +11,6 @@ void CheckLocalKeychain(S9Reply reply);
 // P7 starts only on explicit user action, after the account preflight.
 typedef void (^S9SyncUpdate)(NSString *stage, NSString *state, NSNumber *code);
 void StartCloudSync(S9SyncUpdate update);
+
+// P11 likewise: explicit action only; stages generate/attest/assert/result.
+void StartAttestProbe(S9SyncUpdate update);
