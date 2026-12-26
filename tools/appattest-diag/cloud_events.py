@@ -2,7 +2,7 @@
 import re
 
 EVENTS = ("cloud_probe", "cloud_log", "cloud_error", "cloud_service",
-          "cloud_failure", "keychain_probe", "cloud_sync")
+          "cloud_failure", "auth_service", "auth_failure", "keychain_probe", "cloud_sync")
 COMMON = {"missing", "timeout", "exception"}
 STATES = {
     "cloudkit": COMMON | {"present", "incomplete"},
@@ -43,8 +43,9 @@ DOMAIN = re.compile(r"""\bCKErrorDomain\b["']?(?:\s*[,;:])?\s*"""
 DAEMON = re.compile(r"\b(?:com\.apple\.)?(?:icloud\.)?"
                     r"(cloudd|bird|cloudphotod|cloudphotosd|fmfd|fmflocatord|findmydeviced|"
                     r"searchpartyd|icloudsubscriptionoptimizerd)\b", FLAGS)
+AUTH_DAEMON = re.compile(r"\b(?:com\.apple\.)?(akd|securityd|trustd)\b", FLAGS)
 CLOUD = re.compile(r"\b(?:CloudKit|CKContainer|CloudDocs|iCloud)\b", FLAGS)
-LIFECYCLE = re.compile(r"\bservice state:\s*(running|stopped|exited)\b", FLAGS)
+LIFECYCLE = re.compile(r"\b(?:service state:\s*|job state\s*=\s*)(running|stopped|exited)\b", FLAGS)
 ERRNO = re.compile(r"\berror\s*=\s*([1-9][0-9]{0,4})\b", FLAGS)
 
 
@@ -84,20 +85,23 @@ def classify_cloud(line, failure_pattern):
         code = int(match[1])
         return dict(event="cloud_error", code=code, name=ck_name(code))
     daemon = DAEMON.search(line)
-    if not daemon and not CLOUD.search(line):
+    auth = None if daemon else AUTH_DAEMON.search(line)
+    if not daemon and not auth and not CLOUD.search(line):
         return None
-    service = daemon[1].lower() if daemon else "cloud"
+    service = daemon[1].lower() if daemon else (auth[1].lower() if auth else "cloud")
+    fail_event = "auth_failure" if auth else "cloud_failure"
+    svc_event = "auth_service" if auth else "cloud_service"
     # Values here are observations, not a CKError or proof of account access.
     if failure_pattern.search(line):
-        result = dict(event="cloud_failure", service=service)
+        result = dict(event=fail_event, service=service)
         code = ERRNO.search(line)
         if code:
             result["service_code"] = int(code[1])
         return result
-    if daemon:
+    if daemon or auth:
         state = LIFECYCLE.search(line)
         if state:
-            return dict(event="cloud_service", service=service, state=state[1].lower())
+            return dict(event=svc_event, service=service, state=state[1].lower())
         if "Successfully spawned" in line:
-            return dict(event="cloud_service", service=service, state="spawned")
+            return dict(event=svc_event, service=service, state="spawned")
     return None

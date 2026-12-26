@@ -202,7 +202,10 @@ Bộ thu sử dụng Windows PowerShell 5.1, 115200 8N1, chỉ đọc và không
   dùng tiền tố `S9IC/1`. Tiền tố `S9DC/1` của bản 1.0 vẫn được hỗ trợ.
 - `cloud_error` giữ mã CKErrorDomain. `cloud_failure` chỉ biểu thị dấu hiệu lỗi
   liên quan đến dịch vụ. Ví dụ `service_code=3` của searchpartyd không phải CKError 3.
-  `cloud_service` ghi trạng thái tiến trình. Một lần khởi động có thể phát nhiều dòng.
+  `cloud_service` ghi trạng thái tiến trình iCloud. `auth_service` và
+  `auth_failure` theo dõi chỉ đọc vòng đời (`running`, `spawned`, `stopped`,
+  `exited`) và dấu hiệu lỗi của `akd`, `securityd`, `trustd`. Một lần khởi
+  động có thể phát nhiều dòng.
 - `cloud_sync` ghi các bước của P7. `not_observed` cho biết không thấy sự kiện P7,
   `not_run` cho biết đã sẵn sàng nhưng chưa chạy, `incomplete` cho biết chưa
   nhận được kết quả cuối của lần thử đã bắt đầu.

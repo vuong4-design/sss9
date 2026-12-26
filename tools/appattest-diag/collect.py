@@ -26,7 +26,7 @@ DOMAIN = re.compile(r"\b(?:DCErrorDomain|com\.apple\.devicecheck\.error|DeviceCh
 CONTEXT = re.compile(r"\b(?:devicecheckd?|dcerrordomain|dcappattestservice|app[ _-]?attest)\b",
                      re.IGNORECASE | re.ASCII)
 FAILURE = re.compile(r"\b(?:fault|failure|failed|crash(?:ed)?|timed out|timeout|"
-                     r"exited due to signal|exited with (?:exit )?code[: ]+[1-9][0-9]*|"
+                     r"exited due to signal|exited with (?:(?:abnormal|exit) )?code[: ]+[1-9][0-9]*|"
                      r"error(?!\w|\s*[:=]\s*(?:0|nil|none|false)\b))\b",
                      re.IGNORECASE | re.ASCII)
 

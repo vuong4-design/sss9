@@ -67,6 +67,48 @@ class CloudLogs(unittest.TestCase):
         self.assertEqual(collect.classify("com.apple.icloud.searchpartyd.foo failed: error = 3"),
                          dict(event="cloud_failure", service="searchpartyd", service_code=3))
 
+    def test_auth_and_security_daemons_passive_filter(self):
+        for daemon in ("akd", "securityd", "trustd"):
+            self.assertEqual(
+                collect.classify(f"(user/501/com.apple.{daemon} [64]) <Notice>: service state: running"),
+                dict(event="auth_service", service=daemon, state="running"),
+            )
+            self.assertEqual(
+                collect.classify(f"(user/501/com.apple.{daemon} [64]) <Notice>: job state = running"),
+                dict(event="auth_service", service=daemon, state="running"),
+            )
+            self.assertEqual(
+                collect.classify(f"(user/501/com.apple.{daemon} [64]) <Notice>: Successfully spawned {daemon}[64] because ipc (mach)"),
+                dict(event="auth_service", service=daemon, state="spawned"),
+            )
+            self.assertEqual(
+                collect.classify(f"(user/501) <Warning>: failed lookup: name = com.apple.{daemon}, error = 3: No such process"),
+                dict(event="auth_failure", service=daemon, service_code=3),
+            )
+            self.assertEqual(
+                collect.classify(f"(user/501/com.apple.{daemon} [64]) <Notice>: Service exited with abnormal code: 1"),
+                dict(event="auth_failure", service=daemon),
+            )
+        # Guard against telemetry, plist listings, lint warnings and partial token matches.
+        for noise in (
+            "-rw-r--r-- 1 684 /redwood/LaunchDaemons/com.apple.akd.plist",
+            "(user/501/com.apple.trustd) <Warning>: (lint): _PanicOnCrash key: AutomationOnly not enabled",
+            "p1585-xpc-cpu: pid=64 proc=securityd valid=1 faults=268 pageins=57",
+            "p127141-cpu: pid=56 proc=trustd threads=6 running=3 valid=1",
+            "(user/501/com.apple.akd) <Notice>: internal event: SPAWNED, code = 0",
+            "com.apple.securityd_system service state: running",
+            "untrusted caller failed: error = 1",
+        ):
+            self.assertIsNone(collect.classify(noise), noise)
+        events, summary = parse(
+            b"com.apple.xpc.launchd|2026-12-24 15:28:48.033083 (user/501/com.apple.akd [100]) <Notice>: service state: running\n"
+            b"com.apple.xpc.launchd|2026-12-24 15:28:48.033152 (user/501/com.apple.securityd [62]) <Error>: secret=FAKE failed error = 1\n"
+        )
+        self.assertEqual([e["event"] for e in events], ["auth_service", "auth_failure"])
+        self.assertEqual(summary["counts"]["auth_service"], 1)
+        self.assertEqual(summary["counts"]["auth_failure"], 1)
+        self.assertNotIn("FAKE", json.dumps([events, summary]))
+
     def test_log_states_and_failure_events(self):
         for state in ("ok", "unavailable", "partial", "timeout"):
             self.assertEqual(collect.classify("S9IC/1 log=" + state), dict(event="cloud_log", state=state))
