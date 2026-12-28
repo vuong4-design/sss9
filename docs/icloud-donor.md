@@ -23,7 +23,9 @@ này; không có bước nào trong phương án giả lập SEP trên S9.
 
 1. **Donor iPhone của chính bạn**, jailbroken, chạy `frida-server`,
    mở khoá và mở màn hình trong suốt quá trình đăng nhập. Ghi địa chỉ
-   Frida dạng `<ip>:27042`.
+   Frida dạng `<ip>:27042`. Toàn bộ thao tác chuẩn bị trên máy donor
+   (cài frida-server, cách PC nối tới, trạng thái máy trước mỗi
+   phiên, kiểm tra và sự cố thường gặp): [donor-iphone.md](donor-iphone.md).
 2. PC Windows cùng LAN với S9 và donor: Python + package `frida` khớp
    bản `frida-server` trên donor, và AnisetteMiddleware
    (`AnisetteMiddleware.dll --headless`, repo iCloudKitExtractor) nghe
